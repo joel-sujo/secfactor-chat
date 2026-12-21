@@ -63,6 +63,11 @@
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp when username was claimed."
+        },
+        "keyUpdatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the most recent public key rotation (rate-limited to 1 per 10 minutes)."
         }
       },
       "required": ["username", "authPublicKey", "encPublicKey", "keyFingerprint", "createdAt"]

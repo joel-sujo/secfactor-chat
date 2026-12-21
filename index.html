@@ -601,6 +601,30 @@
         cursor: pointer; transition: background 150ms ease;
       }
       .btn-danger-ghost:hover { background: var(--err-bg); }
+
+      .footer-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+      .settings-section {
+        border-top: 1px solid var(--line); padding-top: 16px; margin-top: 16px;
+      }
+      .settings-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      }
+      .settings-cooldown {
+        margin-top: 12px; border-radius: 8px; padding: 10px 12px;
+        background: rgba(245, 185, 113, 0.1); border: 1px solid rgba(245, 185, 113, 0.3);
+        color: #f5b971; font-size: 12px; display: flex; align-items: center; gap: 8px;
+      }
+      .settings-ready {
+        margin-top: 12px; border-radius: 8px; padding: 10px 12px;
+        background: var(--accent-soft); border: 1px solid rgba(123, 212, 191, 0.28);
+        color: var(--accent-ink); font-size: 12px; display: flex; align-items: center; gap: 8px;
+      }
+      .settings-warn {
+        margin-top: 12px; border-radius: 8px; padding: 10px 12px;
+        background: var(--canvas); border: 1px solid var(--line);
+        color: var(--ink-muted); font-size: 12px; line-height: 1.5;
+      }
+      .modal-scroll { max-height: 82vh; overflow-y: auto; }
     </style>
   </head>
   <body>
@@ -717,6 +741,8 @@
         spinner: '<svg class="spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>',
         fileKey: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><circle cx="10" cy="16" r="2"/><path d="m16 10-4.5 4.5"/><path d="m15 11 1 1"/></svg>',
         users: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+        settings: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+        clock: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
       };
 
       function iconEl(name, color) {
@@ -1054,19 +1080,23 @@
         return db;
       }
 
+      const PEER_CACHE_TTL_MS = 15 * 1000;
       const peerCache = new Map();
       const lastPreviewStamp = new Map();
 
-      async function getPeerPublicUser(username) {
+      async function getPeerPublicUser(username, forceFresh) {
         const u = normalizeUsername(username);
-        if (peerCache.has(u)) return peerCache.get(u);
+        const cached = peerCache.get(u);
+        if (!forceFresh && cached && Date.now() - cached.fetchedAt < PEER_CACHE_TTL_MS) {
+          return cached.data;
+        }
         const database = await ensureDb();
         const path = `users/${u}`;
         try {
           const snap = await getDoc(doc(database, 'users', u));
           if (!snap.exists()) return null;
           const data = snap.data();
-          peerCache.set(u, data);
+          peerCache.set(u, { data, fetchedAt: Date.now() });
           return data;
         } catch (err) {
           handleFirestoreError(err, OperationType.GET, path);
@@ -1147,6 +1177,85 @@
           }
         },
 
+        async rotatePublicKey(bundle) {
+          const database = await ensureDb();
+          const u = normalizeUsername(bundle.username);
+          const userRef = doc(database, 'users', u);
+          const path = `users/${u}`;
+          // Verify local ownership of the new keypair before rotating public keys in Firestore.
+          const proofMsg = `keylock-rotate-v2:${u}:${bundle.authPublicKey.x}:${bundle.authPublicKey.y}:${bundle.encPublicKey.x}:${bundle.encPublicKey.y}:${bundle.keyFingerprint}`;
+          const proofSig = await signText(bundle.authPrivateKey, proofMsg);
+          const ok = await verifyWithPublicJwk(bundle.authPublicKey, proofMsg, proofSig);
+          if (!ok) throw new Error('New key verification failed locally.');
+
+          try {
+            await runTransaction(database, async (tx) => {
+              const snap = await tx.get(userRef);
+              if (!snap.exists()) {
+                throw new Error('Account record not found in Firebase.');
+              }
+              const existing = snap.data();
+              const lastMs = getTimestampMs(existing.keyUpdatedAt);
+              if (lastMs > 0) {
+                const elapsed = Date.now() - lastMs;
+                if (elapsed < KEY_ROTATION_COOLDOWN_MS) {
+                  const remainingSec = Math.max(1, Math.ceil((KEY_ROTATION_COOLDOWN_MS - Math.max(0, elapsed)) / 1000));
+                  const err = new Error(`Key can only be changed once every 10 minutes. Try again in ${formatCooldown(remainingSec * 1000)}.`);
+                  err.code = 'RATE_LIMITED';
+                  err.remainingSec = remainingSec;
+                  throw err;
+                }
+              }
+              if (existing.keyFingerprint === bundle.keyFingerprint) {
+                throw new Error('Generated key matches your current key. Please generate a new one.');
+              }
+              tx.update(userRef, {
+                authPublicKey: {
+                  kty: 'EC',
+                  crv: 'P-256',
+                  x: bundle.authPublicKey.x,
+                  y: bundle.authPublicKey.y,
+                },
+                encPublicKey: {
+                  kty: 'EC',
+                  crv: 'P-256',
+                  x: bundle.encPublicKey.x,
+                  y: bundle.encPublicKey.y,
+                },
+                keyFingerprint: bundle.keyFingerprint,
+                keyUpdatedAt: serverTimestamp(),
+              });
+            });
+            let updatedSnap = null;
+            try {
+              updatedSnap = await getDocFromServer(userRef);
+            } catch {
+              updatedSnap = await getDoc(userRef);
+            }
+            const updatedData = updatedSnap && updatedSnap.exists()
+              ? updatedSnap.data()
+              : {
+                  username: u,
+                  authPublicKey: bundle.authPublicKey,
+                  encPublicKey: bundle.encPublicKey,
+                  keyFingerprint: bundle.keyFingerprint,
+                  keyUpdatedAtMs: Date.now(),
+                };
+            peerCache.set(u, { data: updatedData, fetchedAt: Date.now() });
+            return updatedData;
+          } catch (err) {
+            if (err && (err.code === 'RATE_LIMITED' || (typeof err.message === 'string' && (err.message.includes('not found') || err.message.includes('matches your current'))))) {
+              throw err;
+            }
+            if (err && (err.code === 'permission-denied' || String(err.message || '').toLowerCase().includes('permission'))) {
+              const rateErr = new Error('Key change was blocked by Firebase rate limit (maximum 1 change every 10 minutes).');
+              rateErr.code = 'RATE_LIMITED';
+              throw rateErr;
+            }
+            handleFirestoreError(err, OperationType.UPDATE, path);
+          }
+        },
+
         async searchUsers(rawQuery, me) {
           const database = await ensureDb();
           const qNorm = normalizeUsername((rawQuery || '').replace(/^@+/, ''));
@@ -1165,7 +1274,7 @@
               for (const docSnap of snap.docs) {
                 const data = docSnap.data();
                 if (data.username && data.username !== me) {
-                  peerCache.set(data.username, data);
+                  peerCache.set(data.username, { data, fetchedAt: Date.now() });
                   seen.set(data.username, data);
                 }
               }
@@ -1173,7 +1282,7 @@
                 const exactSnap = await getDoc(doc(database, 'users', qNorm));
                 if (exactSnap.exists()) {
                   const data = exactSnap.data();
-                  peerCache.set(data.username, data);
+                  peerCache.set(data.username, { data, fetchedAt: Date.now() });
                   seen.set(data.username, data);
                 }
               }
@@ -1183,7 +1292,7 @@
               for (const docSnap of snap.docs) {
                 const data = docSnap.data();
                 if (data.username && data.username !== me) {
-                  peerCache.set(data.username, data);
+                  peerCache.set(data.username, { data, fetchedAt: Date.now() });
                   seen.set(data.username, data);
                 }
               }
@@ -1433,14 +1542,44 @@
       const SESSION_PING_RETRY_LOCK_MS = 5 * 1000;
       const SESSION_INACTIVE_MS = 20 * 1000;
       const SESSION_CHECK_MS = 1000;
+      const KEY_ROTATION_COOLDOWN_MS = 10 * 60 * 1000;
       const LOCK_MARKER_KEY = 'keylock-session-lock-v1';
       const VAULT_DB_NAME = 'keylock-local-vault-v1';
       const VAULT_STORE = 'messages';
       const memoryVaultFallback = new Map();
 
+      function getTimestampMs(val) {
+        if (!val) return 0;
+        if (typeof val === 'number' && Number.isFinite(val)) return val;
+        if (typeof val.toMillis === 'function') return val.toMillis();
+        if (typeof val.seconds === 'number') return val.seconds * 1000;
+        if (typeof val === 'string') {
+          const parsed = Date.parse(val);
+          return Number.isNaN(parsed) ? 0 : parsed;
+        }
+        return 0;
+      }
+
+      function getKeyRotationRemainingMs(userObj) {
+        if (!userObj) return 0;
+        const lastMs = getTimestampMs(userObj.keyUpdatedAt) || getTimestampMs(userObj.keyUpdatedAtMs);
+        if (!lastMs) return 0;
+        const elapsed = Date.now() - lastMs;
+        if (elapsed < 0) return KEY_ROTATION_COOLDOWN_MS;
+        return Math.max(0, KEY_ROTATION_COOLDOWN_MS - elapsed);
+      }
+
+      function formatCooldown(ms) {
+        const totalSec = Math.max(0, Math.ceil(ms / 1000));
+        const mins = Math.floor(totalSec / 60);
+        const secs = totalSec % 60;
+        return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      }
+
       function saveLockMarker(userObj, clientId, reason) {
         if (!userObj || !userObj.username || typeof window === 'undefined' || !window.sessionStorage) return;
         try {
+          const keyUpdatedAtMs = getTimestampMs(userObj.keyUpdatedAt) || getTimestampMs(userObj.keyUpdatedAtMs);
           window.sessionStorage.setItem(
             LOCK_MARKER_KEY,
             JSON.stringify({
@@ -1449,6 +1588,7 @@
                 authPublicKey: userObj.authPublicKey,
                 encPublicKey: userObj.encPublicKey,
                 keyFingerprint: userObj.keyFingerprint,
+                keyUpdatedAtMs: keyUpdatedAtMs || 0,
               },
               clientId: clientId || '',
               reason: reason || '',
@@ -1756,6 +1896,18 @@
         securityOpen: false,
         safetyNumber: '',
         copiedField: null,
+        settingsOpen: false,
+        settingsLoading: false,
+        settingsError: '',
+        settingsSuccess: '',
+        settingsGenKey: '',
+        settingsPendingBundle: null,
+        settingsShowFullKey: false,
+        settingsDownloaded: false,
+        settingsConfirmedSaved: false,
+        settingsCopiedKey: false,
+        settingsGenerating: false,
+        settingsSaving: false,
       };
 
       const BASE_TITLE = 'Keylock — End-to-End Encrypted Messaging';
@@ -1768,6 +1920,7 @@
       let unsubSession = null;
       let heartbeatTimer = null;
       let inactiveCheckTimer = null;
+      let settingsTickTimer = null;
       let checkTimer = null;
       let searchTimer = null;
       let toastTimer = null;
@@ -1776,6 +1929,80 @@
       let msgSnapSeq = 0;
       let hasLoadedConversationsOnce = false;
       const seenLastMsgIds = new Map();
+
+      function stopSettingsTimer() {
+        if (settingsTickTimer) {
+          clearInterval(settingsTickTimer);
+          settingsTickTimer = null;
+        }
+      }
+
+      function syncSettingsTimer() {
+        stopSettingsTimer();
+        if (!state.settingsOpen || !state.user) return;
+        if (getKeyRotationRemainingMs(state.user) <= 0) return;
+        settingsTickTimer = setInterval(() => {
+          if (!state.settingsOpen || !state.user) {
+            stopSettingsTimer();
+            return;
+          }
+          const rem = getKeyRotationRemainingMs(state.user);
+          if (rem <= 0) {
+            stopSettingsTimer();
+            render();
+            return;
+          }
+          const el = document.getElementById('settings-cooldown-text');
+          if (el) el.textContent = `Key rotation cooldown: try again in ${formatCooldown(rem)} (limit: 1 change per 10 minutes).`;
+        }, 1000);
+      }
+
+      function closeSettingsModal() {
+        stopSettingsTimer();
+        state.settingsOpen = false;
+        state.settingsError = '';
+        state.settingsSuccess = '';
+        state.settingsGenKey = '';
+        state.settingsPendingBundle = null;
+        state.settingsShowFullKey = false;
+        state.settingsDownloaded = false;
+        state.settingsConfirmedSaved = false;
+        state.settingsCopiedKey = false;
+        state.settingsGenerating = false;
+        state.settingsSaving = false;
+        render();
+      }
+
+      async function openSettingsModal() {
+        if (!state.user) return;
+        state.settingsOpen = true;
+        state.settingsLoading = true;
+        state.settingsError = '';
+        state.settingsSuccess = '';
+        state.settingsGenKey = '';
+        state.settingsPendingBundle = null;
+        state.settingsShowFullKey = false;
+        state.settingsDownloaded = false;
+        state.settingsConfirmedSaved = false;
+        state.settingsCopiedKey = false;
+        render();
+        syncSettingsTimer();
+        try {
+          const fresh = await getPeerPublicUser(state.user.username, true);
+          if (fresh && state.user && fresh.username === state.user.username) {
+            state.user = fresh;
+            saveLockMarker(fresh, activeClientId, '');
+          }
+        } catch {
+          // keep current cached user metadata
+        } finally {
+          state.settingsLoading = false;
+          if (state.settingsOpen) {
+            render();
+            syncSettingsTimer();
+          }
+        }
+      }
 
       function stopSessionMonitor() {
         if (heartbeatTimer) {
@@ -1847,6 +2074,10 @@
         state.draft = '';
         state.securityOpen = false;
         state.newChatOpen = false;
+        state.settingsOpen = false;
+        state.settingsGenKey = '';
+        state.settingsPendingBundle = null;
+        stopSettingsTimer();
         state.inspectCiphertext = false;
         syncDocumentTitle();
         render();
@@ -2349,6 +2580,10 @@
         state.draft = '';
         state.securityOpen = false;
         state.newChatOpen = false;
+        state.settingsOpen = false;
+        state.settingsGenKey = '';
+        state.settingsPendingBundle = null;
+        stopSettingsTimer();
         state.newChatMode = 'direct';
         state.groupName = '';
         state.groupSelected = [];
@@ -3375,9 +3610,24 @@
               ),
             ),
             h(
-              'button',
-              { type: 'button', className: 'icon-btn icon-btn-danger', title: 'Sign out', 'aria-label': 'Sign out', onClick: signOut },
-              iconEl('logout'),
+              'div',
+              { className: 'footer-actions' },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: `icon-btn ${state.settingsOpen ? 'active' : ''}`,
+                  title: 'Settings',
+                  'aria-label': 'Settings',
+                  onClick: openSettingsModal,
+                },
+                iconEl('settings'),
+              ),
+              h(
+                'button',
+                { type: 'button', className: 'icon-btn icon-btn-danger', title: 'Sign out', 'aria-label': 'Sign out', onClick: signOut },
+                iconEl('logout'),
+              ),
             ),
           ),
         );
@@ -4078,6 +4328,339 @@
           }, 0);
         }
 
+        if (state.settingsOpen) {
+          const remMs = getKeyRotationRemainingMs(state.user);
+          const onCooldown = remMs > 0;
+          const lastRotatedMs = getTimestampMs(state.user.keyUpdatedAt) || getTimestampMs(state.user.keyUpdatedAtMs);
+          const lastRotatedText = lastRotatedMs
+            ? new Date(lastRotatedMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+            : 'Never changed';
+
+          const handleGenerateNewKey = async () => {
+            if (state.settingsGenerating || onCooldown) return;
+            state.settingsGenerating = true;
+            state.settingsError = '';
+            state.settingsSuccess = '';
+            state.settingsDownloaded = false;
+            state.settingsConfirmedSaved = false;
+            state.settingsCopiedKey = false;
+            state.settingsShowFullKey = false;
+            render();
+            try {
+              const newKey = generate10kKey();
+              const bundle = await deriveKeyBundle(state.user.username, newKey);
+              state.settingsGenKey = newKey;
+              state.settingsPendingBundle = bundle;
+            } catch {
+              state.settingsError = 'Could not generate a new cryptographic key in this browser.';
+            } finally {
+              state.settingsGenerating = false;
+              render();
+              syncSettingsTimer();
+            }
+          };
+
+          const handleApplyNewKey = async () => {
+            if (
+              state.settingsSaving ||
+              !state.settingsPendingBundle ||
+              !state.settingsDownloaded ||
+              !state.settingsConfirmedSaved
+            ) {
+              return;
+            }
+            const checkRem = getKeyRotationRemainingMs(state.user);
+            if (checkRem > 0) {
+              state.settingsError = `Key can only be changed once every 10 minutes. Try again in ${formatCooldown(checkRem)}.`;
+              render();
+              syncSettingsTimer();
+              return;
+            }
+            state.settingsSaving = true;
+            state.settingsError = '';
+            state.settingsSuccess = '';
+            render();
+            try {
+              const updatedUser = await fb.rotatePublicKey(state.settingsPendingBundle);
+              const newBundle = state.settingsPendingBundle;
+              state.user = updatedUser;
+              state.keyBundle = newBundle;
+              saveLockMarker(updatedUser, activeClientId, '');
+              state.settingsGenKey = '';
+              state.settingsPendingBundle = null;
+              state.settingsShowFullKey = false;
+              state.settingsDownloaded = false;
+              state.settingsConfirmedSaved = false;
+              state.settingsCopiedKey = false;
+              state.previews = {};
+              state.settingsSuccess =
+                'Private key updated. Your new public key is now active in Firebase. Next key change allowed in 10 minutes.';
+              if (state.activeConvId) {
+                const active = state.conversations.find((c) => c.id === state.activeConvId);
+                if (active) {
+                  if (active.type === 'group') {
+                    active.members = active.members.map((m) => (m.username === updatedUser.username ? updatedUser : m));
+                    active.peersMap[updatedUser.username] = updatedUser;
+                    state.safetyNumber = await computeGroupSafetyNumber(active.members.map((m) => m.keyFingerprint));
+                  } else {
+                    active.peersMap[updatedUser.username] = updatedUser;
+                    state.safetyNumber = await computeSafetyNumber(updatedUser.keyFingerprint, active.peer.keyFingerprint);
+                  }
+                  await renderActiveConversationFromVault(updatedUser.username, active);
+                }
+              }
+            } catch (err) {
+              state.settingsError = (err && err.message) || 'Could not update your key in Firebase right now.';
+              if (err && err.code === 'RATE_LIMITED') {
+                try {
+                  const fresh = await getPeerPublicUser(state.user.username, true);
+                  if (fresh && state.user && fresh.username === state.user.username) {
+                    state.user = fresh;
+                    saveLockMarker(fresh, activeClientId, '');
+                  }
+                } catch {
+                  // ignore
+                }
+              }
+            } finally {
+              state.settingsSaving = false;
+              render();
+              syncSettingsTimer();
+            }
+          };
+
+          const hasPending = Boolean(state.settingsGenKey && state.settingsPendingBundle);
+          const previewVal = hasPending
+            ? state.settingsShowFullKey
+              ? state.settingsGenKey
+              : `${state.settingsGenKey.slice(0, 120)}\n\n... (${(state.settingsGenKey.length - 240).toLocaleString()} characters hidden) ...\n\n${state.settingsGenKey.slice(-120)}`
+            : '';
+
+          shell.appendChild(
+            h(
+              'div',
+              {
+                className: 'modal-backdrop',
+                role: 'dialog',
+                'aria-modal': 'true',
+                'aria-label': 'Settings',
+                onClick: (e) => { if (e.target === e.currentTarget) closeSettingsModal(); },
+              },
+              h(
+                'div',
+                { className: 'modal modal-scroll' },
+                h(
+                  'div',
+                  { className: 'modal-head' },
+                  h('h2', { text: 'Settings' }),
+                  h(
+                    'button',
+                    { type: 'button', className: 'icon-btn', 'aria-label': 'Close settings', onClick: closeSettingsModal },
+                    iconEl('close'),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'modal-body' },
+                  h(
+                    'div',
+                    { style: 'display:flex;align-items:center;gap:12px;' },
+                    createAvatar(state.user.username, 'md'),
+                    h(
+                      'div',
+                      { style: 'min-width:0;flex:1;' },
+                      h('p', { className: 'conv-name', style: 'font-size:15px;', text: `@${state.user.username}` }),
+                      h('p', { className: 'conv-preview', text: `Last key change: ${lastRotatedText}` }),
+                    ),
+                  ),
+                  h(
+                    'div',
+                    { className: 'fp-box tabular', style: 'margin-top:12px;' },
+                    formatFpFull(state.user.keyFingerprint),
+                  ),
+                  h(
+                    'div',
+                    { className: 'settings-section' },
+                    h('p', { style: 'margin:0;font-size:14px;font-weight:600;color:var(--ink);', text: 'Change 10,000-character private key' }),
+                    h('p', {
+                      className: 'card-desc',
+                      style: 'font-size:12px;margin-top:4px;',
+                      text: 'Generate a brand-new private key and replace your public key in Firebase. Rate-limited to 1 change per 10 minutes.',
+                    }),
+                    state.settingsLoading
+                      ? h('div', { className: 'settings-warn', style: 'display:flex;align-items:center;gap:8px;' }, iconEl('spinner'), h('span', { text: 'Checking Firebase cooldown status...' }))
+                      : onCooldown
+                        ? h(
+                            'div',
+                            { className: 'settings-cooldown' },
+                            iconEl('clock'),
+                            h('span', {
+                              id: 'settings-cooldown-text',
+                              className: 'tabular',
+                              text: `Key rotation cooldown: try again in ${formatCooldown(remMs)} (limit: 1 change per 10 minutes).`,
+                            }),
+                          )
+                        : h(
+                            'div',
+                            { className: 'settings-ready' },
+                            iconEl('checkCircle'),
+                            h('span', { text: 'Ready to rotate — limit: 1 change every 10 minutes.' }),
+                          ),
+                    state.settingsSuccess
+                      ? h('div', { className: 'alert alert-ok', style: 'margin-top:12px;' }, iconEl('checkCircle'), h('span', { text: state.settingsSuccess }))
+                      : null,
+                    state.settingsError
+                      ? h('div', { className: 'alert alert-err', role: 'alert', style: 'margin-top:12px;' }, iconEl('alert'), h('span', { text: state.settingsError }))
+                      : null,
+                    h(
+                      'div',
+                      { className: 'settings-warn' },
+                      'Changing your key immediately replaces your public key in Firebase. Older local messages encrypted with your previous key cannot be decrypted with the new key, so keep a backup of your old key file if needed.',
+                    ),
+                    !hasPending
+                      ? h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'btn btn-primary',
+                            style: 'width:100%;margin-top:14px;',
+                            disabled: onCooldown || state.settingsGenerating || state.settingsLoading,
+                            onClick: handleGenerateNewKey,
+                          },
+                          state.settingsGenerating ? iconEl('spinner') : iconEl('key'),
+                          h('span', {
+                            text: state.settingsGenerating
+                              ? 'Generating new 10k key...'
+                              : onCooldown
+                                ? `Locked (${formatCooldown(remMs)} remaining)`
+                                : 'Generate new 10,000-character key',
+                          }),
+                        )
+                      : h(
+                          'div',
+                          { style: 'margin-top:14px;' },
+                          h(
+                            'div',
+                            { className: 'settings-row', style: 'margin-bottom:6px;' },
+                            h('span', { className: 'label', style: 'margin:0;', text: 'New private key preview' }),
+                            h(
+                              'div',
+                              { style: 'display:flex;gap:10px;' },
+                              h('button', {
+                                type: 'button',
+                                className: 'link-btn',
+                                text: state.settingsShowFullKey ? 'Hide' : 'Show full',
+                                onClick: () => { state.settingsShowFullKey = !state.settingsShowFullKey; render(); syncSettingsTimer(); },
+                              }),
+                              h('button', {
+                                type: 'button',
+                                className: 'link-btn',
+                                text: state.settingsCopiedKey ? 'Copied' : 'Copy',
+                                onClick: async () => {
+                                  try {
+                                    await navigator.clipboard.writeText(state.settingsGenKey);
+                                    state.settingsCopiedKey = true;
+                                    render();
+                                    syncSettingsTimer();
+                                    setTimeout(() => { state.settingsCopiedKey = false; if (state.settingsOpen) { render(); syncSettingsTimer(); } }, 1600);
+                                  } catch {
+                                    state.settingsError = 'Clipboard blocked. Please use Download new key file.';
+                                    render();
+                                    syncSettingsTimer();
+                                  }
+                                },
+                              }),
+                            ),
+                          ),
+                          h('pre', {
+                            className: 'key-preview',
+                            style: 'max-height:140px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;margin:0;',
+                            text: previewVal,
+                          }),
+                          h(
+                            'div',
+                            { className: 'key-fp-row' },
+                            h('span', { text: 'New fingerprint' }),
+                            h('span', { className: 'mono tabular', text: formatFpShort(state.settingsPendingBundle.keyFingerprint) }),
+                          ),
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'btn btn-secondary',
+                              style: 'width:100%;margin-top:12px;',
+                              onClick: () => {
+                                downloadKeyFile(state.user.username, state.settingsGenKey);
+                                state.settingsDownloaded = true;
+                                render();
+                                syncSettingsTimer();
+                              },
+                            },
+                            iconEl(state.settingsDownloaded ? 'checkCircle' : 'download'),
+                            h('span', { text: state.settingsDownloaded ? 'New key file downloaded' : 'Download new key file (.txt)' }),
+                          ),
+                          h(
+                            'label',
+                            { className: `checkbox-row ${!state.settingsDownloaded ? 'disabled' : ''}` },
+                            h('input', {
+                              type: 'checkbox',
+                              disabled: !state.settingsDownloaded,
+                              checked: state.settingsConfirmedSaved,
+                              onChange: (e) => {
+                                state.settingsConfirmedSaved = Boolean(e.target.checked);
+                                render();
+                                syncSettingsTimer();
+                              },
+                            }),
+                            h('span', { text: 'I have downloaded and safely stored my new 10,000-character private key.' }),
+                          ),
+                          h(
+                            'div',
+                            { style: 'display:flex;gap:8px;margin-top:14px;' },
+                            h(
+                              'button',
+                              {
+                                type: 'button',
+                                className: 'btn btn-secondary',
+                                style: 'flex:1;',
+                                disabled: state.settingsSaving,
+                                onClick: () => {
+                                  state.settingsGenKey = '';
+                                  state.settingsPendingBundle = null;
+                                  state.settingsDownloaded = false;
+                                  state.settingsConfirmedSaved = false;
+                                  state.settingsShowFullKey = false;
+                                  render();
+                                  syncSettingsTimer();
+                                },
+                              },
+                              h('span', { text: 'Cancel' }),
+                            ),
+                            h(
+                              'button',
+                              {
+                                type: 'button',
+                                className: 'btn btn-primary',
+                                style: 'flex:2;',
+                                disabled:
+                                  onCooldown ||
+                                  state.settingsSaving ||
+                                  !state.settingsDownloaded ||
+                                  !state.settingsConfirmedSaved,
+                                onClick: handleApplyNewKey,
+                              },
+                              state.settingsSaving ? iconEl('spinner') : iconEl('shield'),
+                              h('span', { text: state.settingsSaving ? 'Updating key...' : 'Save new key to Firebase' }),
+                            ),
+                          ),
+                        ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
         if (state.toast) {
           const t = state.toast;
           shell.appendChild(
@@ -4349,9 +4932,13 @@
       }
 
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && state.newChatOpen) {
-          state.newChatOpen = false;
-          render();
+        if (e.key === 'Escape') {
+          if (state.settingsOpen) {
+            closeSettingsModal();
+          } else if (state.newChatOpen) {
+            state.newChatOpen = false;
+            render();
+          }
         }
       });
 

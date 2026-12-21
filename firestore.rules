@@ -57,6 +57,24 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidUserKeyRotation(username, data) {
+      return data.keys().hasAll(['username', 'authPublicKey', 'encPublicKey', 'keyFingerprint', 'createdAt', 'keyUpdatedAt'])
+        && data.keys().hasOnly(['username', 'authPublicKey', 'encPublicKey', 'keyFingerprint', 'createdAt', 'keyUpdatedAt'])
+        && isValidUsername(username)
+        && data.username == username
+        && data.username == existing().username
+        && data.createdAt == existing().createdAt
+        && isValidPublicJwk(data.authPublicKey)
+        && isValidPublicJwk(data.encPublicKey)
+        && data.keyFingerprint is string
+        && data.keyFingerprint.size() == 64
+        && data.keyFingerprint.matches('^[0-9a-f]{64}$')
+        && data.keyFingerprint != existing().keyFingerprint
+        && data.keyUpdatedAt == request.time
+        && data.diff(existing()).affectedKeys().hasOnly(['authPublicKey', 'encPublicKey', 'keyFingerprint', 'keyUpdatedAt'])
+        && (!('keyUpdatedAt' in existing()) || request.time >= existing().keyUpdatedAt + duration.value(10, 'm'));
+    }
+
     function isValidDirectConversation(convId, data) {
       return data.keys().hasAll(['id', 'participants', 'createdAt', 'lastMessageAt'])
         && data.keys().hasOnly(['id', 'participants', 'createdAt', 'lastMessageAt'])
@@ -171,7 +189,7 @@ service cloud.firestore {
       allow list: if request.query.limit <= 50;
       allow create: if isValidUserIdentity(username, incoming())
         && incoming().createdAt == request.time;
-      allow update: if false;
+      allow update: if isValidUserKeyRotation(username, incoming());
       allow delete: if false;
     }
 
