@@ -1,0 +1,150 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsername(name) {
+      return name is string && name.size() >= 3 && name.size() <= 24 && name.matches('^[a-z0-9][a-z0-9_.-]{2,23}$');
+    }
+
+    function isValidConvId(convId) {
+      return convId is string && convId.size() >= 8 && convId.size() <= 50 && convId.matches('^[a-z0-9_.-]+__[a-z0-9_.-]+$');
+    }
+
+    function isValidPublicJwk(jwk) {
+      return jwk is map
+        && jwk.keys().hasAll(['kty', 'crv', 'x', 'y'])
+        && jwk.keys().hasOnly(['kty', 'crv', 'x', 'y'])
+        && jwk.kty == 'EC'
+        && jwk.crv == 'P-256'
+        && jwk.x is string && jwk.x.size() == 43 && jwk.x.matches('^[A-Za-z0-9_-]{43}$')
+        && jwk.y is string && jwk.y.size() == 43 && jwk.y.matches('^[A-Za-z0-9_-]{43}$');
+    }
+
+    function isValidUserIdentity(username, data) {
+      return data.keys().hasAll(['username', 'authPublicKey', 'encPublicKey', 'keyFingerprint', 'createdAt'])
+        && data.keys().hasOnly(['username', 'authPublicKey', 'encPublicKey', 'keyFingerprint', 'createdAt'])
+        && isValidUsername(username)
+        && data.username == username
+        && isValidPublicJwk(data.authPublicKey)
+        && isValidPublicJwk(data.encPublicKey)
+        && data.keyFingerprint is string
+        && data.keyFingerprint.size() == 64
+        && data.keyFingerprint.matches('^[0-9a-f]{64}$')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidConversation(convId, data) {
+      return data.keys().hasAll(['id', 'participants', 'createdAt', 'lastMessageAt'])
+        && data.keys().hasOnly(['id', 'participants', 'createdAt', 'lastMessageAt'])
+        && isValidConvId(convId)
+        && data.id == convId
+        && data.participants is list
+        && data.participants.size() == 2
+        && isValidUsername(data.participants[0])
+        && isValidUsername(data.participants[1])
+        && data.participants[0] < data.participants[1]
+        && data.id == data.participants[0] + '__' + data.participants[1]
+        && data.createdAt is timestamp
+        && data.lastMessageAt is timestamp;
+    }
+
+    function isValidEncryptedMessage(convId, data) {
+      return data.keys().hasAll([
+          'conversationId',
+          'clientMsgId',
+          'senderUsername',
+          'recipientUsername',
+          'ciphertext',
+          'iv',
+          'algorithm',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'conversationId',
+          'clientMsgId',
+          'senderUsername',
+          'recipientUsername',
+          'ciphertext',
+          'iv',
+          'algorithm',
+          'createdAt'
+        ])
+        && isValidConvId(convId)
+        && data.conversationId == convId
+        && data.clientMsgId is string
+        && data.clientMsgId.size() >= 8
+        && data.clientMsgId.size() <= 64
+        && data.clientMsgId.matches('^[A-Za-z0-9_-]{8,64}$')
+        && isValidUsername(data.senderUsername)
+        && isValidUsername(data.recipientUsername)
+        && data.senderUsername != data.recipientUsername
+        && data.ciphertext is string
+        && data.ciphertext.size() >= 16
+        && data.ciphertext.size() <= 16000
+        && data.ciphertext.matches('^[A-Za-z0-9+/]+={0,2}$')
+        && data.iv is string
+        && data.iv.size() == 16
+        && data.iv.matches('^[A-Za-z0-9+/]+={0,2}$')
+        && data.algorithm == 'ECDH-P256-HKDF-SHA256-AES-256-GCM'
+        && data.createdAt is timestamp;
+    }
+
+    // Public cryptographic identities (zero PII, zero private keys, immutable once claimed).
+    match /users/{username} {
+      allow get: if isValidUsername(username);
+      allow list: if resource.data.username is string;
+      allow create: if isValidUserIdentity(username, incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 1:1 conversation metadata (participants must both exist as registered users).
+    match /conversations/{convId} {
+      allow get: if isValidConvId(convId);
+      allow list: if resource.data.participants is list && resource.data.participants.size() == 2;
+      allow create: if isValidConversation(convId, incoming())
+        && incoming().createdAt == request.time
+        && incoming().lastMessageAt == request.time
+        && exists(/databases/$(database)/documents/users/$(incoming().participants[0]))
+        && exists(/databases/$(database)/documents/users/$(incoming().participants[1]));
+      allow update: if isValidConversation(convId, incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageAt'])
+        && incoming().id == existing().id
+        && incoming().participants == existing().participants
+        && incoming().createdAt == existing().createdAt
+        && incoming().lastMessageAt == request.time;
+      allow delete: if false;
+
+      // Append-only ciphertext-only messages (encrypted client-side with AES-256-GCM).
+      match /messages/{msgId} {
+        allow get: if isValidConvId(convId) && isValidId(msgId);
+        allow list: if resource.data.conversationId == convId;
+        allow create: if isValidId(msgId)
+          && isValidEncryptedMessage(convId, incoming())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/conversations/$(convId))
+          && incoming().senderUsername in get(/databases/$(database)/documents/conversations/$(convId)).data.participants
+          && incoming().recipientUsername in get(/databases/$(database)/documents/conversations/$(convId)).data.participants;
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

@@ -691,8 +691,12 @@ app.post('/api/messages', requireAuth, (req: AuthenticatedRequest, res) => {
   res.status(201).json({ message: result.message });
 });
 
-// Serve the standalone root index.html directly in both dev and production.
+// Serve the standalone root index.html and public Firebase config directly.
 const ROOT_INDEX_PATH = path.resolve(process.cwd(), 'index.html');
+const FIREBASE_CONFIG_PATH = path.resolve(process.cwd(), 'firebase-applet-config.json');
+app.get('/firebase-applet-config.json', (_req, res) => {
+  res.sendFile(FIREBASE_CONFIG_PATH);
+});
 app.get('/', (_req, res) => {
   res.sendFile(ROOT_INDEX_PATH);
 });

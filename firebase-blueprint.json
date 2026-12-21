@@ -1,0 +1,183 @@
+{
+  "entities": {
+    "P256PublicJwk": {
+      "title": "P256PublicJwk",
+      "description": "Public NIST P-256 elliptic curve key in JWK format (strictly excludes private component d).",
+      "type": "object",
+      "properties": {
+        "kty": {
+          "type": "string",
+          "enum": ["EC"],
+          "description": "Key type, always EC."
+        },
+        "crv": {
+          "type": "string",
+          "enum": ["P-256"],
+          "description": "Elliptic curve name, always P-256."
+        },
+        "x": {
+          "type": "string",
+          "minLength": 43,
+          "maxLength": 43,
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "description": "Base64url-encoded 32-byte X coordinate."
+        },
+        "y": {
+          "type": "string",
+          "minLength": 43,
+          "maxLength": 43,
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "description": "Base64url-encoded 32-byte Y coordinate."
+        }
+      },
+      "required": ["kty", "crv", "x", "y"]
+    },
+    "UserPublicIdentity": {
+      "title": "UserPublicIdentity",
+      "description": "Public cryptographic identity for a registered Keylock username. Never stores private keys or PII.",
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9][a-z0-9_.-]{2,23}$",
+          "description": "Unique lowercase username handle."
+        },
+        "authPublicKey": {
+          "$ref": "#/entities/P256PublicJwk",
+          "description": "ECDSA P-256 public key for local private-key ownership verification."
+        },
+        "encPublicKey": {
+          "$ref": "#/entities/P256PublicJwk",
+          "description": "ECDH P-256 public key for end-to-end encrypted chat key agreement."
+        },
+        "keyFingerprint": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 hex digest of both public keys."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when username was claimed."
+        }
+      },
+      "required": ["username", "authPublicKey", "encPublicKey", "keyFingerprint", "createdAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Metadata for a 1:1 end-to-end encrypted conversation between two registered usernames.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 50,
+          "pattern": "^[a-z0-9_.-]+__[a-z0-9_.-]+$",
+          "description": "Canonical sorted participant ID formatted as userA__userB."
+        },
+        "participants": {
+          "type": "array",
+          "description": "Bounded sorted 2-element array of lowercase usernames."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when conversation was created."
+        },
+        "lastMessageAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest encrypted message."
+        }
+      },
+      "required": ["id", "participants", "createdAt", "lastMessageAt"]
+    },
+    "EncryptedMessage": {
+      "title": "EncryptedMessage",
+      "description": "Ciphertext-only message payload encrypted client-side with ECDH P-256 + HKDF-SHA-256 + AES-256-GCM.",
+      "type": "object",
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 50,
+          "pattern": "^[a-z0-9_.-]+__[a-z0-9_.-]+$",
+          "description": "Parent conversation identifier."
+        },
+        "clientMsgId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "description": "Client-generated idempotency identifier bound into AES-GCM AAD."
+        },
+        "senderUsername": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9][a-z0-9_.-]{2,23}$",
+          "description": "Lowercase username of the sender."
+        },
+        "recipientUsername": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9][a-z0-9_.-]{2,23}$",
+          "description": "Lowercase username of the recipient."
+        },
+        "ciphertext": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 16000,
+          "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+          "description": "Base64-encoded AES-256-GCM ciphertext and authentication tag."
+        },
+        "iv": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 16,
+          "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+          "description": "Base64-encoded 12-byte random initialization vector."
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["ECDH-P256-HKDF-SHA256-AES-256-GCM"],
+          "description": "Encryption suite identifier."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when encrypted payload was stored."
+        }
+      },
+      "required": [
+        "conversationId",
+        "clientMsgId",
+        "senderUsername",
+        "recipientUsername",
+        "ciphertext",
+        "iv",
+        "algorithm",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{username}": {
+      "schema": { "$ref": "#/entities/UserPublicIdentity" },
+      "description": "Public cryptographic identity records keyed by unique lowercase username."
+    },
+    "/conversations/{convId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Metadata for 1:1 conversations between two registered users."
+    },
+    "/conversations/{convId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/EncryptedMessage" },
+      "description": "Append-only ciphertext-only encrypted messages for a conversation."
+    }
+  }
+}
