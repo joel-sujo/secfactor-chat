@@ -85,7 +85,7 @@
     },
     "Conversation": {
       "title": "Conversation",
-      "description": "Metadata for a 1:1 or group (max 5 members) end-to-end encrypted conversation.",
+      "description": "Metadata for a 1:1 or group (max 30 members) end-to-end encrypted conversation.",
       "type": "object",
       "properties": {
         "id": {
@@ -104,18 +104,18 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 40,
-          "description": "Display name for group conversations."
+          "description": "Display name for group conversations (editable by group admin)."
         },
         "createdBy": {
           "type": "string",
           "minLength": 3,
           "maxLength": 100,
           "pattern": "^([a-z0-9][a-z0-9_.-]{2,23}|[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,})$",
-          "description": "Username or email of the group creator."
+          "description": "Username or email of the group creator and admin."
         },
         "participants": {
           "type": "array",
-          "description": "Bounded sorted array of lowercase usernames (2 for 1:1, 2 to 5 for groups)."
+          "description": "Bounded sorted array of lowercase usernames (2 for 1:1, 2 to 30 for groups)."
         },
         "createdAt": {
           "type": "string",

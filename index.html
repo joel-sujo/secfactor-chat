@@ -684,6 +684,32 @@
         border: 1px solid rgba(244, 114, 182, 0.4);
         white-space: nowrap; flex-shrink: 0; line-height: 1.45;
       }
+      .admin-badge {
+        display: inline-flex; align-items: center; gap: 4px;
+        padding: 1px 6px; border-radius: 4px;
+        font-size: 9.5px; font-weight: 700; letter-spacing: 0.02em;
+        background: rgba(23, 132, 108, 0.18);
+        color: #7bd4bf;
+        border: 1px solid rgba(123, 212, 191, 0.38);
+        white-space: nowrap; flex-shrink: 0; line-height: 1.45;
+      }
+      .group-settings-list {
+        margin-top: 10px; max-height: 220px; overflow-y: auto;
+        display: flex; flex-direction: column; gap: 8px;
+      }
+      .group-settings-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        background: var(--canvas); border: 1px solid var(--line);
+        border-radius: 8px; padding: 8px 10px;
+      }
+      .btn-remove-sm {
+        background: transparent; color: var(--err);
+        border: 1px solid var(--err-border); border-radius: 6px;
+        padding: 4px 10px; font-size: 11.5px; font-weight: 600;
+        cursor: pointer; flex-shrink: 0; transition: background 150ms ease, opacity 150ms ease;
+      }
+      .btn-remove-sm:hover:not(:disabled) { background: var(--err-bg); }
+      .btn-remove-sm:disabled { opacity: 0.4; cursor: not-allowed; }
       .conv-item.active.tone-green { background: rgba(23, 132, 108, 0.18); }
       .conv-item.active.tone-pink { background: rgba(219, 39, 119, 0.16); }
 
@@ -881,7 +907,7 @@
       const USERNAME_REGEX = STANDARD_USERNAME_REGEX;
       const ENCRYPTION_ALGORITHM = 'ECDH-P256-HKDF-SHA256-AES-256-GCM';
       const MAX_MESSAGE_CHARS = 4000;
-      const MAX_GROUP_MEMBERS = 5;
+      const MAX_GROUP_MEMBERS = 30;
       const GROUP_NAME_MAX = 40;
 
       function isValidActorUsername(raw) {
@@ -898,6 +924,12 @@
         if (!u) return '';
         return u.includes('@') ? u : `@${u}`;
       }
+      function isGroupAdmin(conv, rawUsername) {
+        if (!conv || conv.type !== 'group') return false;
+        const actor = normalizeUsername(rawUsername || (state.user && state.user.username));
+        if (!actor) return false;
+        return normalizeUsername(conv.createdBy) === actor;
+      }
       function convHasGoogleAccount(conv) {
         if (!conv) return isGoogleAccount(state.user);
         if (conv.type === 'group') {
@@ -907,6 +939,9 @@
       }
       function googleBadgeEl() {
         return h('span', { className: 'google-badge', text: 'Google account' });
+      }
+      function adminBadgeEl() {
+        return h('span', { className: 'admin-badge', text: 'Admin' });
       }
       function googleLogoEl() {
         const span = document.createElement('span');
@@ -1637,12 +1672,74 @@
               createdAt: new Date().toISOString(),
               lastMessageAt: new Date().toISOString(),
               stampKey: 'pending',
+              createdLocallyAt: Date.now(),
             };
           } catch (err) {
             if (err && typeof err.message === 'string' && (err.message.includes('public key') || err.message.includes('group name') || err.message.includes('members'))) {
               throw err;
             }
             handleFirestoreError(err, OperationType.CREATE, path);
+          }
+        },
+
+        async updateGroupSettings(convId, adminUsername, rawGroupName, memberUsernames) {
+          const database = await ensureDb();
+          const admin = normalizeUsername(adminUsername);
+          const name = String(rawGroupName || '').trim();
+          if (!name || name.length > GROUP_NAME_MAX) {
+            throw new Error(`Enter a group name (1–${GROUP_NAME_MAX} characters).`);
+          }
+          const uniqueSet = new Set([admin]);
+          for (const raw of memberUsernames || []) {
+            const u = normalizeUsername(raw);
+            if (u) uniqueSet.add(u);
+          }
+          const participants = Array.from(uniqueSet).sort();
+          if (participants.length < 2) {
+            throw new Error('Group chats must have at least 2 members.');
+          }
+          if (participants.length > MAX_GROUP_MEMBERS) {
+            throw new Error(`Group chats are limited to ${MAX_GROUP_MEMBERS} members.`);
+          }
+          const members = [];
+          const peersMap = {};
+          for (const u of participants) {
+            const userRec = await getPeerPublicUser(u);
+            if (!userRec) throw new Error(`Member ${formatHandle(u)} public key not found.`);
+            members.push(userRec);
+            peersMap[u] = userRec;
+          }
+          const convRef = doc(database, 'conversations', convId);
+          const path = `conversations/${convId}`;
+          try {
+            await runTransaction(database, async (tx) => {
+              const snap = await tx.get(convRef);
+              if (!snap.exists()) {
+                throw new Error('Group chat no longer exists.');
+              }
+              const existing = snap.data();
+              if (existing.type !== 'group') {
+                throw new Error('Only group chats support group settings.');
+              }
+              if (normalizeUsername(existing.createdBy) !== admin) {
+                throw new Error('Only the group admin can change group settings.');
+              }
+              tx.update(convRef, { name, participants });
+            });
+            return { name, participants, members, peersMap };
+          } catch (err) {
+            if (
+              err &&
+              typeof err.message === 'string' &&
+              (err.message.includes('admin') ||
+                err.message.includes('exists') ||
+                err.message.includes('public key') ||
+                err.message.includes('group name') ||
+                err.message.includes('members'))
+            ) {
+              throw err;
+            }
+            handleFirestoreError(err, OperationType.UPDATE, path);
           }
         },
 
@@ -2291,6 +2388,16 @@
         msgDetailsId: null,
         msgDetailsRefreshing: false,
         msgDetailsError: '',
+        groupSettingsOpen: false,
+        groupSettingsConvId: null,
+        groupSettingsName: '',
+        groupSettingsMembers: [],
+        groupSettingsSearch: '',
+        groupSettingsResults: [],
+        groupSettingsSearching: false,
+        groupSettingsSearchError: '',
+        groupSettingsSaving: false,
+        groupSettingsError: '',
       };
 
       const BASE_TITLE = 'Keylock — End-to-End Encrypted Messaging';
@@ -2319,8 +2426,10 @@
       let settingsTickTimer = null;
       let checkTimer = null;
       let searchTimer = null;
+      let groupSearchTimer = null;
       let toastTimer = null;
       let searchSeq = 0;
+      let groupSearchSeq = 0;
       let convSnapSeq = 0;
       let msgSnapSeq = 0;
       let hasLoadedConversationsOnce = false;
@@ -2352,7 +2461,7 @@
             collection(db, 'conversations', convId, 'messages'),
             where('conversationId', '==', convId),
             orderBy('createdAt', 'desc'),
-            limit(200),
+            limit(300),
           );
           let snap;
           try {
@@ -2546,6 +2655,15 @@
         state.securityOpen = false;
         state.newChatOpen = false;
         state.settingsOpen = false;
+        state.groupSettingsOpen = false;
+        state.groupSettingsConvId = null;
+        state.groupSettingsName = '';
+        state.groupSettingsMembers = [];
+        state.groupSettingsSearch = '';
+        state.groupSettingsResults = [];
+        state.groupSettingsError = '';
+        state.groupSettingsSaving = false;
+        clearTimeout(groupSearchTimer);
         state.msgDetailsId = null;
         state.msgDetailsError = '';
         state.msgDetailsRefreshing = false;
@@ -2727,11 +2845,19 @@
               if (msg.recipientUsername === me) {
                 peerEncPublicKey = state.keyBundle.encPublicKey;
               } else {
-                const rec = convOrPeer.peersMap && convOrPeer.peersMap[msg.recipientUsername];
+                let rec = convOrPeer.peersMap && convOrPeer.peersMap[msg.recipientUsername];
+                if (!rec && msg.recipientUsername) {
+                  rec = await getPeerPublicUser(msg.recipientUsername).catch(() => null);
+                  if (rec && convOrPeer.peersMap) convOrPeer.peersMap[msg.recipientUsername] = rec;
+                }
                 peerEncPublicKey = rec ? rec.encPublicKey : null;
               }
             } else {
-              const sender = convOrPeer.peersMap && convOrPeer.peersMap[msg.senderUsername];
+              let sender = convOrPeer.peersMap && convOrPeer.peersMap[msg.senderUsername];
+              if (!sender && msg.senderUsername) {
+                sender = await getPeerPublicUser(msg.senderUsername).catch(() => null);
+                if (sender && convOrPeer.peersMap) convOrPeer.peersMap[msg.senderUsername] = sender;
+              }
               peerEncPublicKey = sender ? sender.encPublicKey : null;
             }
           } else {
@@ -2904,9 +3030,45 @@
               }
             }
             if (mySeq !== convSnapSeq) return;
+            const prevActive = state.activeConvId
+              ? state.conversations.find((c) => c.id === state.activeConvId)
+              : null;
+            if (
+              prevActive &&
+              prevActive.createdLocallyAt &&
+              Date.now() - prevActive.createdLocallyAt < 8000 &&
+              !list.some((c) => c.id === prevActive.id)
+            ) {
+              list.unshift(prevActive);
+            }
             list.sort((a, b) => (b.lastMessageAt || b.createdAt).localeCompare(a.lastMessageAt || a.createdAt));
             state.conversations = list;
             state.loadingConversations = false;
+
+            if (state.activeConvId) {
+              const updatedActive = list.find((c) => c.id === state.activeConvId);
+              if (!updatedActive) {
+                if (unsubMessages) {
+                  unsubMessages();
+                  unsubMessages = null;
+                }
+                state.activeConvId = null;
+                state.messages = [];
+                state.securityOpen = false;
+                state.groupSettingsOpen = false;
+                state.groupSettingsConvId = null;
+                state.msgDetailsId = null;
+              } else if (updatedActive.type === 'group') {
+                if (!isGroupAdmin(updatedActive)) {
+                  state.groupSettingsOpen = false;
+                }
+                state.safetyNumber = await computeGroupSafetyNumber(
+                  updatedActive.members.map((m) => m.keyFingerprint),
+                );
+                if (mySeq !== convSnapSeq) return;
+                await renderActiveConversationFromVault(me, updatedActive);
+              }
+            }
             render();
 
             // Check each updated conversation: drain incoming messages into local encrypted vault & delete from Firebase.
@@ -2995,6 +3157,8 @@
         state.loadingMessages = true;
         state.sendError = '';
         state.securityOpen = false;
+        state.groupSettingsOpen = false;
+        state.groupSettingsError = '';
         state.msgDetailsId = null;
         state.msgDetailsError = '';
         state.msgDetailsRefreshing = false;
@@ -3015,7 +3179,7 @@
           collection(db, 'conversations', convId, 'messages'),
           where('conversationId', '==', convId),
           orderBy('createdAt', 'desc'),
-          limit(200),
+          limit(300),
         );
         unsubMessages = onSnapshot(
           qRef,
@@ -3108,6 +3272,15 @@
         state.securityOpen = false;
         state.newChatOpen = false;
         state.settingsOpen = false;
+        state.groupSettingsOpen = false;
+        state.groupSettingsConvId = null;
+        state.groupSettingsName = '';
+        state.groupSettingsMembers = [];
+        state.groupSettingsSearch = '';
+        state.groupSettingsResults = [];
+        state.groupSettingsError = '';
+        state.groupSettingsSaving = false;
+        clearTimeout(groupSearchTimer);
         state.msgDetailsId = null;
         state.msgDetailsError = '';
         state.msgDetailsRefreshing = false;
@@ -3392,6 +3565,158 @@
                     isPicked ? iconEl('check') : null,
                   )
                 : null,
+            ),
+          );
+        }
+      }
+
+      function closeGroupSettingsModal() {
+        clearTimeout(groupSearchTimer);
+        groupSearchSeq++;
+        state.groupSettingsOpen = false;
+        state.groupSettingsConvId = null;
+        state.groupSettingsName = '';
+        state.groupSettingsMembers = [];
+        state.groupSettingsSearch = '';
+        state.groupSettingsResults = [];
+        state.groupSettingsSearching = false;
+        state.groupSettingsSearchError = '';
+        state.groupSettingsSaving = false;
+        state.groupSettingsError = '';
+        render();
+      }
+
+      function openGroupSettingsModal(conv) {
+        if (!conv || !isGroupAdmin(conv)) return;
+        const adminName = normalizeUsername(conv.createdBy);
+        const sortedMembers = (conv.members || []).slice().sort((a, b) => {
+          const aAdmin = normalizeUsername(a.username) === adminName;
+          const bAdmin = normalizeUsername(b.username) === adminName;
+          if (aAdmin !== bAdmin) return aAdmin ? -1 : 1;
+          return a.username.localeCompare(b.username);
+        });
+        state.groupSettingsOpen = true;
+        state.groupSettingsConvId = conv.id;
+        state.groupSettingsName = conv.name || conv.title || '';
+        state.groupSettingsMembers = sortedMembers;
+        state.groupSettingsSearch = '';
+        state.groupSettingsResults = [];
+        state.groupSettingsSearching = false;
+        state.groupSettingsSearchError = '';
+        state.groupSettingsSaving = false;
+        state.groupSettingsError = '';
+        render();
+        triggerGroupSettingsSearch('');
+      }
+
+      function triggerGroupSettingsSearch(q) {
+        state.groupSettingsSearch = q;
+        clearTimeout(groupSearchTimer);
+        const mySeq = ++groupSearchSeq;
+        state.groupSettingsSearching = true;
+        state.groupSettingsSearchError = '';
+        renderGroupSettingsSearchResults();
+        groupSearchTimer = setTimeout(async () => {
+          try {
+            const results = await fb.searchUsers(q, state.user.username);
+            if (mySeq !== groupSearchSeq) return;
+            state.groupSettingsResults = results;
+          } catch (err) {
+            if (mySeq !== groupSearchSeq) return;
+            console.error('Group member search failed:', err);
+            state.groupSettingsSearchError = 'Could not search usernames in Firebase right now.';
+          } finally {
+            if (mySeq === groupSearchSeq) {
+              state.groupSettingsSearching = false;
+              renderGroupSettingsSearchResults();
+            }
+          }
+        }, 180);
+      }
+
+      function renderGroupSettingsSearchResults() {
+        const box = document.getElementById('group-settings-search-results');
+        if (!box) return;
+        box.textContent = '';
+        if (state.groupSettingsSearchError) {
+          box.appendChild(h('p', { className: 'helper helper-err', text: state.groupSettingsSearchError }));
+          return;
+        }
+        if (state.groupSettingsSearching && state.groupSettingsResults.length === 0) {
+          box.appendChild(h('div', { className: 'empty-mini' }, h('p', { text: 'Searching Firebase...' })));
+          return;
+        }
+        const currentNames = new Set(state.groupSettingsMembers.map((m) => normalizeUsername(m.username)));
+        const available = state.groupSettingsResults.filter((u) => !currentNames.has(normalizeUsername(u.username)));
+        if (available.length === 0) {
+          box.appendChild(
+            h(
+              'div',
+              { className: 'empty-mini' },
+              h('p', {
+                text: state.groupSettingsSearch.trim()
+                  ? `No available users matching "${state.groupSettingsSearch.trim()}"`
+                  : 'All listed users are already in this group',
+              }),
+              h('span', {
+                text: state.groupSettingsSearch.trim()
+                  ? 'Try another username or email.'
+                  : 'Search by username or email to add someone new.',
+              }),
+            ),
+          );
+          return;
+        }
+        const isFull = state.groupSettingsMembers.length >= MAX_GROUP_MEMBERS;
+        for (const u of available) {
+          const uIsGoogle = isGoogleAccount(u);
+          box.appendChild(
+            h(
+              'button',
+              {
+                type: 'button',
+                className: `conv-item ${isFull ? 'disabled-pick' : ''}`,
+                disabled: isFull,
+                onClick: () => {
+                  if (state.groupSettingsMembers.length >= MAX_GROUP_MEMBERS) {
+                    state.groupSettingsError = `Group chats are limited to ${MAX_GROUP_MEMBERS} members.`;
+                    render();
+                    return;
+                  }
+                  if (!state.groupSettingsMembers.some((m) => normalizeUsername(m.username) === normalizeUsername(u.username))) {
+                    state.groupSettingsMembers = [...state.groupSettingsMembers, u];
+                  }
+                  state.groupSettingsError = '';
+                  render();
+                },
+              },
+              createAvatar(u.username, 'sm'),
+              h(
+                'div',
+                { className: 'conv-body' },
+                h(
+                  'div',
+                  { className: 'conv-top' },
+                  h(
+                    'div',
+                    { className: 'name-with-badge' },
+                    h('span', { className: 'conv-name', text: formatHandle(u.username) }),
+                    uIsGoogle ? googleBadgeEl() : null,
+                  ),
+                ),
+                h('p', {
+                  className: 'conv-preview mono tabular',
+                  style: 'font-size:11px;margin-top:2px;',
+                  text: uIsGoogle
+                    ? `Pink chat · ${formatFpShort(u.keyFingerprint)}`
+                    : `Green chat · ${formatFpShort(u.keyFingerprint)}`,
+                }),
+              ),
+              h('span', {
+                className: 'link-btn',
+                style: 'font-size:12px;flex-shrink:0;',
+                text: isFull ? 'Full' : 'Add',
+              }),
             ),
           );
         }
@@ -4342,7 +4667,7 @@
               h('h1', { className: 'empty-title', text: 'End-to-end encrypted messaging' }),
               h('p', {
                 className: 'empty-desc',
-                text: 'Start a direct chat or an encrypted group chat (up to 5 members). Messages are encrypted locally before syncing through Firebase.',
+                text: `Start a direct chat or an encrypted group chat (up to ${MAX_GROUP_MEMBERS} members). Messages are encrypted locally before syncing through Firebase.`,
               }),
               h(
                 'div',
@@ -4365,7 +4690,7 @@
                     onClick: () => openNewChatModal('group'),
                   },
                   iconEl('users'),
-                  h('span', { text: 'New group (max 5)' }),
+                  h('span', { text: `New group (max ${MAX_GROUP_MEMBERS})` }),
                 ),
               ),
             ),
@@ -4612,6 +4937,7 @@
                         if (unsubMessages) { unsubMessages(); unsubMessages = null; }
                         state.activeConvId = null;
                         state.securityOpen = false;
+                        state.groupSettingsOpen = false;
                         render();
                       },
                     },
@@ -4625,6 +4951,7 @@
                       'div',
                       { className: 'name-with-badge' },
                       h('p', { className: 'conv-name', text: activeConv.title }),
+                      isGroup && isGroupAdmin(activeConv) ? adminBadgeEl() : null,
                       activeHasGoogle ? googleBadgeEl() : null,
                     ),
                     h('p', {
@@ -4653,6 +4980,19 @@
                     iconEl('code'),
                     h('span', { className: 'hide-sm', text: state.inspectCiphertext ? 'Hide ciphertext' : 'Inspect ciphertext' }),
                   ),
+                  isGroup && isGroupAdmin(activeConv)
+                    ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: `icon-btn ${state.groupSettingsOpen ? 'active' : ''}`,
+                          title: 'Group settings',
+                          'aria-label': 'Group settings',
+                          onClick: () => openGroupSettingsModal(activeConv),
+                        },
+                        iconEl('settings'),
+                      )
+                    : null,
                   h(
                     'button',
                     {
@@ -4839,6 +5179,9 @@
                                         style: 'font-size:13px;',
                                         text: m.username === state.user.username ? `${formatHandle(m.username)} (you)` : formatHandle(m.username),
                                       }),
+                                      normalizeUsername(m.username) === normalizeUsername(activeConv.createdBy)
+                                        ? adminBadgeEl()
+                                        : null,
                                       isGoogleAccount(m) ? googleBadgeEl() : null,
                                     ),
                                   ),
@@ -5715,6 +6058,259 @@
           }
         }
 
+        if (
+          state.groupSettingsOpen &&
+          activeConv &&
+          activeConv.id === state.groupSettingsConvId &&
+          isGroupAdmin(activeConv)
+        ) {
+          const adminName = normalizeUsername(activeConv.createdBy);
+          const count = state.groupSettingsMembers.length;
+          const isFull = count >= MAX_GROUP_MEMBERS;
+          const proposedHasGoogle = state.groupSettingsMembers.some((m) => isGoogleAccount(m));
+
+          const handleSaveGroupSettings = async () => {
+            if (state.groupSettingsSaving) return;
+            const trimmedName = state.groupSettingsName.trim();
+            if (!trimmedName || trimmedName.length > GROUP_NAME_MAX) {
+              state.groupSettingsError = `Enter a group name (1–${GROUP_NAME_MAX} characters).`;
+              render();
+              return;
+            }
+            if (state.groupSettingsMembers.length < 2) {
+              state.groupSettingsError = 'Group chats must have at least 2 members.';
+              render();
+              return;
+            }
+            if (state.groupSettingsMembers.length > MAX_GROUP_MEMBERS) {
+              state.groupSettingsError = `Group chats are limited to ${MAX_GROUP_MEMBERS} members.`;
+              render();
+              return;
+            }
+            state.groupSettingsSaving = true;
+            state.groupSettingsError = '';
+            render();
+            try {
+              const updated = await fb.updateGroupSettings(
+                activeConv.id,
+                state.user.username,
+                trimmedName,
+                state.groupSettingsMembers.map((m) => m.username),
+              );
+              activeConv.name = updated.name;
+              activeConv.title = updated.name;
+              activeConv.members = updated.members;
+              activeConv.peersMap = updated.peersMap;
+              state.safetyNumber = await computeGroupSafetyNumber(
+                updated.members.map((m) => m.keyFingerprint),
+              );
+              await renderActiveConversationFromVault(state.user.username, activeConv);
+              closeGroupSettingsModal();
+            } catch (err) {
+              state.groupSettingsSaving = false;
+              state.groupSettingsError =
+                (err && err.message) || 'Could not update group settings in Firebase.';
+              render();
+            }
+          };
+
+          const searchInputEl = h('input', {
+            id: 'group-settings-search-input',
+            type: 'text',
+            className: 'input',
+            style: 'padding-left:36px;',
+            placeholder: 'Search usernames or emails to add...',
+            spellcheck: 'false',
+            value: state.groupSettingsSearch,
+            onInput: (e) => triggerGroupSettingsSearch(e.target.value),
+          });
+
+          shell.appendChild(
+            h(
+              'div',
+              {
+                className: 'modal-backdrop',
+                role: 'dialog',
+                'aria-modal': 'true',
+                'aria-label': 'Group settings',
+                onClick: (e) => {
+                  if (e.target === e.currentTarget && !state.groupSettingsSaving) closeGroupSettingsModal();
+                },
+              },
+              h(
+                'div',
+                { className: 'modal modal-scroll' },
+                h(
+                  'div',
+                  { className: 'modal-head' },
+                  h('h2', { text: 'Group settings' }),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'icon-btn',
+                      'aria-label': 'Close group settings',
+                      disabled: state.groupSettingsSaving,
+                      onClick: closeGroupSettingsModal,
+                    },
+                    iconEl('close'),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'modal-body' },
+                  h(
+                    'div',
+                    { className: 'field' },
+                    h('label', { className: 'label', for: 'group-settings-name-input', text: 'Group name' }),
+                    h('input', {
+                      id: 'group-settings-name-input',
+                      type: 'text',
+                      className: 'input',
+                      maxlength: String(GROUP_NAME_MAX),
+                      placeholder: 'Enter group chat name',
+                      value: state.groupSettingsName,
+                      onInput: (e) => {
+                        state.groupSettingsName = e.target.value;
+                        state.groupSettingsError = '';
+                        const saveBtn = document.getElementById('save-group-settings-btn');
+                        if (saveBtn) {
+                          saveBtn.disabled =
+                            state.groupSettingsSaving ||
+                            !state.groupSettingsName.trim() ||
+                            state.groupSettingsMembers.length < 2;
+                        }
+                      },
+                    }),
+                  ),
+                  h(
+                    'div',
+                    { className: 'settings-section' },
+                    h(
+                      'div',
+                      { className: 'group-meta-row', style: 'margin-top:0;' },
+                      h('span', { style: 'font-size:13px;font-weight:600;color:var(--ink);', text: 'Group members' }),
+                      h('span', {
+                        className: `group-count tabular ${isFull ? 'full' : ''}`,
+                        text: isFull
+                          ? `${count} / ${MAX_GROUP_MEMBERS} (max reached)`
+                          : `${count} / ${MAX_GROUP_MEMBERS}`,
+                      }),
+                    ),
+                    h(
+                      'div',
+                      { className: 'group-settings-list' },
+                      ...state.groupSettingsMembers.map((m) => {
+                        const isCreator = normalizeUsername(m.username) === adminName;
+                        const memberIsGoogle = isGoogleAccount(m);
+                        return h(
+                          'div',
+                          { className: 'group-settings-row' },
+                          h(
+                            'div',
+                            { className: 'group-member-id', style: 'flex:1;min-width:0;' },
+                            createAvatar(m.username, 'sm'),
+                            h(
+                              'div',
+                              { className: 'name-with-badge' },
+                              h('span', {
+                                className: 'conv-name',
+                                style: 'font-size:13px;',
+                                text:
+                                  normalizeUsername(m.username) === normalizeUsername(state.user.username)
+                                    ? `${formatHandle(m.username)} (you)`
+                                    : formatHandle(m.username),
+                              }),
+                              isCreator ? adminBadgeEl() : null,
+                              memberIsGoogle ? googleBadgeEl() : null,
+                            ),
+                          ),
+                          isCreator
+                            ? null
+                            : h('button', {
+                                type: 'button',
+                                className: 'btn-remove-sm',
+                                disabled: state.groupSettingsSaving || count <= 2,
+                                title: count <= 2 ? 'Group chats need at least 2 members' : `Remove ${formatHandle(m.username)}`,
+                                text: 'Remove',
+                                onClick: () => {
+                                  state.groupSettingsMembers = state.groupSettingsMembers.filter(
+                                    (x) => normalizeUsername(x.username) !== normalizeUsername(m.username),
+                                  );
+                                  state.groupSettingsError = '';
+                                  render();
+                                },
+                              }),
+                        );
+                      }),
+                    ),
+                  ),
+                  h(
+                    'div',
+                    { className: 'settings-section' },
+                    h('label', {
+                      className: 'label',
+                      for: 'group-settings-search-input',
+                      text: isFull ? `Member limit reached (${MAX_GROUP_MEMBERS} max)` : 'Add members',
+                    }),
+                    h(
+                      'div',
+                      { className: 'search-wrap', style: 'margin-top:6px;' },
+                      h('span', { className: 'search-icon' }, iconEl('search')),
+                      searchInputEl,
+                    ),
+                    h('div', {
+                      id: 'group-settings-search-results',
+                      className: 'search-results',
+                      style: 'max-height:180px;',
+                    }),
+                  ),
+                  h('p', {
+                    className: proposedHasGoogle ? 'google-auth-note' : 'settings-ready',
+                    text: proposedHasGoogle
+                      ? 'This member list includes a Google account, so message boxes will be pink (lower security).'
+                      : 'All members use standard 10,000-character private key accounts, so message boxes stay green.',
+                  }),
+                  state.groupSettingsError
+                    ? h('p', { className: 'helper helper-err', role: 'alert', style: 'margin-top:10px;', text: state.groupSettingsError })
+                    : null,
+                  h(
+                    'div',
+                    { style: 'display:flex;gap:10px;margin-top:16px;' },
+                    h('button', {
+                      type: 'button',
+                      className: 'btn btn-secondary',
+                      style: 'flex:1;',
+                      disabled: state.groupSettingsSaving,
+                      text: 'Cancel',
+                      onClick: closeGroupSettingsModal,
+                    }),
+                    h(
+                      'button',
+                      {
+                        id: 'save-group-settings-btn',
+                        type: 'button',
+                        className: 'btn btn-primary',
+                        style: 'flex:1;',
+                        disabled:
+                          state.groupSettingsSaving ||
+                          !state.groupSettingsName.trim() ||
+                          state.groupSettingsMembers.length < 2,
+                        onClick: handleSaveGroupSettings,
+                      },
+                      state.groupSettingsSaving ? iconEl('spinner') : iconEl('check'),
+                      h('span', { text: state.groupSettingsSaving ? 'Saving...' : 'Save changes' }),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          setTimeout(() => {
+            renderGroupSettingsSearchResults();
+          }, 0);
+        }
+
         if (state.toast) {
           const t = state.toast;
           shell.appendChild(
@@ -6067,6 +6663,8 @@
             state.msgDetailsId = null;
             state.msgDetailsError = '';
             render();
+          } else if (state.groupSettingsOpen && !state.groupSettingsSaving) {
+            closeGroupSettingsModal();
           } else if (state.settingsOpen) {
             closeSettingsModal();
           } else if (state.newChatOpen) {
