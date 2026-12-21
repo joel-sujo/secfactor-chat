@@ -519,6 +519,54 @@
       .toast-body { min-width: 0; flex: 1; }
       .toast-title { margin: 0; font-size: 12px; font-weight: 600; color: var(--dark-accent); }
       .toast-text { margin: 2px 0 0; font-size: 12px; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+      .group-meta-row {
+        margin-top: 12px; display: flex; align-items: center; justify-content: space-between;
+        gap: 8px; font-size: 12px; color: var(--ink-muted);
+      }
+      .group-count { font-size: 11px; font-weight: 600; color: var(--dark-accent); }
+      .group-count.full { color: #f5b971; }
+      .group-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+      .member-chip {
+        display: inline-flex; align-items: center; gap: 6px;
+        background: var(--accent-soft); color: var(--accent-ink);
+        border: 1px solid rgba(123, 212, 191, 0.28); border-radius: 6px;
+        padding: 4px 8px; font-size: 12px; font-weight: 500;
+      }
+      .member-chip.self {
+        background: var(--surface-elevated); color: var(--ink-muted); border-color: var(--line);
+      }
+      .member-chip button {
+        border: 0; background: transparent; color: inherit; padding: 0; cursor: pointer;
+        display: inline-flex; align-items: center; justify-content: center; opacity: 0.78;
+      }
+      .member-chip button:hover { opacity: 1; color: #fff; }
+      .pick-indicator {
+        width: 20px; height: 20px; border-radius: 6px;
+        border: 1px solid var(--line-strong); background: var(--canvas);
+        display: inline-flex; align-items: center; justify-content: center;
+        flex-shrink: 0; color: transparent;
+      }
+      .pick-indicator.selected {
+        background: var(--accent); border-color: var(--accent); color: #fff;
+      }
+      .conv-item.disabled-pick { opacity: 0.45; cursor: not-allowed; }
+      .conv-item.disabled-pick:hover { background: transparent; }
+      .avatar-group { border-radius: 12px; }
+      .bubble-sender {
+        margin: 0 0 3px; font-size: 11px; font-weight: 600; color: var(--dark-accent);
+      }
+      .group-member-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+      .group-member-item {
+        background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 10px;
+      }
+      .group-member-top {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      }
+      .group-member-id { display: flex; align-items: center; gap: 8px; min-width: 0; }
+      .group-member-fp {
+        margin: 6px 0 0; font-family: var(--font-mono); font-size: 10px; color: var(--ink-subtle); word-break: break-all;
+      }
     </style>
   </head>
   <body>
@@ -541,7 +589,6 @@
         runTransaction,
         serverTimestamp,
         setDoc,
-        updateDoc,
         where,
         writeBatch,
       } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-firestore.js';
@@ -603,6 +650,8 @@
       const USERNAME_REGEX = /^[a-z0-9][a-z0-9_.-]{2,23}$/;
       const ENCRYPTION_ALGORITHM = 'ECDH-P256-HKDF-SHA256-AES-256-GCM';
       const MAX_MESSAGE_CHARS = 4000;
+      const MAX_GROUP_MEMBERS = 5;
+      const GROUP_NAME_MAX = 40;
 
       const AVATAR_PALETTES = [
         { bg: '#15312a', fg: '#7bd4bf' },
@@ -633,6 +682,7 @@
         alert: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>',
         spinner: '<svg class="spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>',
         fileKey: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><circle cx="10" cy="16" r="2"/><path d="m16 10-4.5 4.5"/><path d="m15 11 1 1"/></svg>',
+        users: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
       };
 
       function iconEl(name, color) {
@@ -845,6 +895,16 @@
       async function computeSafetyNumber(fpA, fpB) {
         const sorted = [fpA.toLowerCase(), fpB.toLowerCase()].sort();
         const digest = await sha256Bytes(`keylock-safety-v2:${sorted[0]}:${sorted[1]}`);
+        const hex = bytesToHex(digest).toUpperCase().slice(0, 48);
+        return (hex.match(/.{1,4}/g) || [hex]).join(' ');
+      }
+
+      async function computeGroupSafetyNumber(fingerprints) {
+        const sorted = fingerprints
+          .map((fp) => (fp || '').toLowerCase())
+          .filter(Boolean)
+          .sort();
+        const digest = await sha256Bytes(`keylock-group-safety-v2:${sorted.join(':')}`);
         const hex = bytesToHex(digest).toUpperCase().slice(0, 48);
         return (hex.match(/.{1,4}/g) || [hex]).join(' ');
       }
@@ -1126,6 +1186,65 @@
           }
         },
 
+        async createGroupConversation(me, rawGroupName, memberUsernames) {
+          const database = await ensureDb();
+          const name = String(rawGroupName || '').trim();
+          if (!name || name.length > GROUP_NAME_MAX) {
+            throw new Error(`Enter a group name (1–${GROUP_NAME_MAX} characters).`);
+          }
+          const uniqueSet = new Set([normalizeUsername(me)]);
+          for (const raw of memberUsernames || []) {
+            const u = normalizeUsername(raw);
+            if (u) uniqueSet.add(u);
+          }
+          const participants = Array.from(uniqueSet).sort();
+          if (participants.length < 2) {
+            throw new Error('Select at least 1 other member for a group chat.');
+          }
+          if (participants.length > MAX_GROUP_MEMBERS) {
+            throw new Error(`Group chats are limited to ${MAX_GROUP_MEMBERS} members.`);
+          }
+          const convId = `grp_${createClientMsgId().slice(0, 24)}`;
+          const path = `conversations/${convId}`;
+          try {
+            await setDoc(doc(database, 'conversations', convId), {
+              id: convId,
+              type: 'group',
+              name,
+              participants,
+              createdBy: normalizeUsername(me),
+              createdAt: serverTimestamp(),
+              lastMessageAt: serverTimestamp(),
+            });
+            const members = [];
+            const peersMap = {};
+            for (const u of participants) {
+              const userRec = await getPeerPublicUser(u);
+              if (!userRec) throw new Error(`Member @${u} public key not found.`);
+              members.push(userRec);
+              peersMap[u] = userRec;
+            }
+            return {
+              id: convId,
+              type: 'group',
+              name,
+              title: name,
+              peer: null,
+              members,
+              peersMap,
+              createdBy: normalizeUsername(me),
+              createdAt: new Date().toISOString(),
+              lastMessageAt: new Date().toISOString(),
+              stampKey: 'pending',
+            };
+          } catch (err) {
+            if (err && typeof err.message === 'string' && (err.message.includes('public key') || err.message.includes('group name') || err.message.includes('members'))) {
+              throw err;
+            }
+            handleFirestoreError(err, OperationType.CREATE, path);
+          }
+        },
+
         async sendEncryptedMessage(convId, senderUsername, recipientUsername, encrypted, clientMsgId) {
           const database = await ensureDb();
           const msgPath = `conversations/${convId}/messages/${clientMsgId}`;
@@ -1147,6 +1266,32 @@
             await batch.commit();
           } catch (err) {
             handleFirestoreError(err, OperationType.WRITE, msgPath);
+          }
+        },
+
+        async sendGroupEncryptedMessage(convId, senderUsername, recipientEnvelopes, clientMsgId) {
+          const database = await ensureDb();
+          const convPath = `conversations/${convId}`;
+          try {
+            const batch = writeBatch(database);
+            for (const item of recipientEnvelopes) {
+              batch.set(doc(database, 'conversations', convId, 'messages', item.relayDocId), {
+                conversationId: convId,
+                clientMsgId,
+                senderUsername,
+                recipientUsername: item.recipientUsername,
+                ciphertext: item.encrypted.ciphertext,
+                iv: item.encrypted.iv,
+                algorithm: item.encrypted.algorithm,
+                createdAt: serverTimestamp(),
+              });
+            }
+            batch.update(doc(database, 'conversations', convId), {
+              lastMessageAt: serverTimestamp(),
+            });
+            await batch.commit();
+          } catch (err) {
+            handleFirestoreError(err, OperationType.WRITE, convPath);
           }
         },
 
@@ -1487,6 +1632,11 @@
         sending: false,
         sendError: '',
         newChatOpen: false,
+        newChatMode: 'direct',
+        groupName: '',
+        groupSelected: [],
+        creatingGroup: false,
+        groupError: '',
         searchQuery: '',
         searchResults: [],
         searchLoading: false,
@@ -1560,9 +1710,9 @@
         document.title = total > 0 ? `(${total}) ${BASE_TITLE}` : BASE_TITLE;
       }
 
-      function showIncomingToast(convId, senderUsername, previewText) {
+      function showIncomingToast(convId, senderUsername, previewText, groupName) {
         clearTimeout(toastTimer);
-        state.toast = { convId, senderUsername, previewText };
+        state.toast = { convId, senderUsername, previewText, groupName: groupName || '' };
         toastTimer = setTimeout(() => {
           state.toast = null;
           render();
@@ -1606,13 +1756,55 @@
         return el;
       }
 
-      async function decryptOne(msg, peer) {
+      function createGroupAvatar(name, size) {
+        let hash = 0;
+        const lower = (name || '').toLowerCase();
+        for (let i = 0; i < lower.length; i++) hash = (hash * 31 + lower.charCodeAt(i)) >>> 0;
+        const pal = AVATAR_PALETTES[hash % AVATAR_PALETTES.length];
+        const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+        const initials =
+          parts.length >= 2
+            ? (parts[0][0] + parts[1][0]).toUpperCase()
+            : (name || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 2) || 'GR';
+        const el = h('div', { className: `avatar avatar-${size || 'md'} avatar-group`, text: initials });
+        el.style.background = pal.bg;
+        el.style.color = pal.fg;
+        return el;
+      }
+
+      function createConvAvatar(conv, size) {
+        if (conv.type === 'group') return createGroupAvatar(conv.name || conv.title, size);
+        return createAvatar(conv.peer.username, size);
+      }
+
+      async function decryptOne(msg, convOrPeer) {
         try {
+          const isConvObj = convOrPeer && (convOrPeer.type === 'group' || convOrPeer.peer);
+          let peerEncPublicKey = null;
+          if (isConvObj && convOrPeer.type === 'group') {
+            const me = state.user ? state.user.username : '';
+            if (msg.senderUsername === me) {
+              if (msg.recipientUsername === me) {
+                peerEncPublicKey = state.keyBundle.encPublicKey;
+              } else {
+                const rec = convOrPeer.peersMap && convOrPeer.peersMap[msg.recipientUsername];
+                peerEncPublicKey = rec ? rec.encPublicKey : null;
+              }
+            } else {
+              const sender = convOrPeer.peersMap && convOrPeer.peersMap[msg.senderUsername];
+              peerEncPublicKey = sender ? sender.encPublicKey : null;
+            }
+          } else {
+            const peer = isConvObj ? convOrPeer.peer : convOrPeer;
+            peerEncPublicKey = peer ? peer.encPublicKey : null;
+          }
+          if (!peerEncPublicKey) throw new Error('Sender public key missing.');
+
           const plaintext = await decryptMessage({
             ciphertext: msg.ciphertext,
             iv: msg.iv,
             myEncPrivateKey: state.keyBundle.encPrivateKey,
-            peerEncPublicKey: peer.encPublicKey,
+            peerEncPublicKey,
             conversationId: msg.conversationId,
             senderUsername: msg.senderUsername,
             recipientUsername: msg.recipientUsername,
@@ -1633,7 +1825,16 @@
         if (box) box.scrollTop = box.scrollHeight;
       }
 
-      async function persistAndDeleteIfRecipient(me, convId, docId, rawData) {
+      function formatPreviewText(conv, decMsg) {
+        const body = decMsg.decryptionError ? 'Could not decrypt message' : decMsg.plaintext;
+        if (conv.type === 'group') {
+          const prefix = state.user && decMsg.senderUsername === state.user.username ? 'You: ' : `@${decMsg.senderUsername}: `;
+          return `${prefix}${body}`;
+        }
+        return body;
+      }
+
+      async function persistAndDeleteIfRecipient(me, convId, docId, rawData, isGroup) {
         const msgObj = {
           ...rawData,
           id: docId,
@@ -1644,7 +1845,7 @@
         if (msgObj.recipientUsername === me) {
           // 1. Persist ciphertext locally BEFORE removing from Firebase.
           const { inserted, record } = await vaultPutEncryptedMessage(me, msgObj, 'local-encrypted');
-          // 2. Delete the relayed ciphertext from Firebase once safely stored locally.
+          // 2. Delete ONLY this recipient's relayed ciphertext from Firebase once safely stored locally.
           const delKey = `${convId}/${docId}`;
           if (!deletingMsgIds.has(delKey)) {
             deletingMsgIds.add(delKey);
@@ -1654,7 +1855,11 @@
           }
           return { inserted, record, deletedFromRelay: true };
         }
-        // Sender keeps an encrypted local copy marked awaiting delivery until recipient deletes it.
+        if (isGroup) {
+          // Group senders store their own self-encrypted copy before fan-out; never overwrite with a recipient copy.
+          return { inserted: false, record: msgObj, deletedFromRelay: false };
+        }
+        // 1:1 sender keeps an encrypted local copy marked awaiting delivery until recipient deletes it.
         const { inserted, record } = await vaultPutEncryptedMessage(me, msgObj, 'relay-pending');
         return { inserted, record, deletedFromRelay: false };
       }
@@ -1663,19 +1868,19 @@
         const localRows = await vaultGetConversationMessages(me, conv.id);
         if (localRows.length === 0) return;
         const latest = localRows[localRows.length - 1];
-        const dec = await decryptOne(latest, conv.peer);
-        state.previews[conv.id] = dec.decryptionError ? 'Could not decrypt message' : dec.plaintext;
+        const dec = await decryptOne(latest, conv);
+        state.previews[conv.id] = formatPreviewText(conv, dec);
       }
 
       async function renderActiveConversationFromVault(me, conv) {
         const localRows = await vaultGetConversationMessages(me, conv.id);
-        const decList = await Promise.all(localRows.map((m) => decryptOne(m, conv.peer)));
+        const decList = await Promise.all(localRows.map((m) => decryptOne(m, conv)));
         if (state.activeConvId !== conv.id) return;
         state.messages = decList;
         if (decList.length > 0) {
           const last = decList[decList.length - 1];
           seenLastMsgIds.set(conv.id, last.clientMsgId || last.id);
-          state.previews[conv.id] = last.decryptionError ? 'Could not decrypt message' : last.plaintext;
+          state.previews[conv.id] = formatPreviewText(conv, last);
         }
       }
 
@@ -1703,23 +1908,57 @@
             for (const docSnap of snap.docs) {
               const data = docSnap.data();
               const participants = Array.isArray(data.participants) ? data.participants : [];
-              const peerName = participants[0] === me ? participants[1] : participants[0];
-              if (!peerName) continue;
-              const peer = await getPeerPublicUser(peerName).catch(() => null);
-              if (!peer) continue;
               const rawStamp =
                 data.lastMessageAt && typeof data.lastMessageAt.toMillis === 'function'
                   ? String(data.lastMessageAt.toMillis())
                   : data.lastMessageAt
                     ? tsToIso(data.lastMessageAt)
                     : 'pending';
-              list.push({
-                id: docSnap.id,
-                peer,
-                createdAt: tsToIso(data.createdAt),
-                lastMessageAt: tsToIso(data.lastMessageAt),
-                stampKey: rawStamp,
-              });
+
+              if (data.type === 'group') {
+                const members = [];
+                const peersMap = {};
+                for (const u of participants) {
+                  const userRec = u === me ? state.user : await getPeerPublicUser(u).catch(() => null);
+                  if (userRec) {
+                    members.push(userRec);
+                    peersMap[u] = userRec;
+                  }
+                }
+                if (members.length < 2) continue;
+                const gName = data.name || 'Group chat';
+                list.push({
+                  id: docSnap.id,
+                  type: 'group',
+                  name: gName,
+                  title: gName,
+                  peer: null,
+                  members,
+                  peersMap,
+                  createdBy: data.createdBy || '',
+                  createdAt: tsToIso(data.createdAt),
+                  lastMessageAt: tsToIso(data.lastMessageAt),
+                  stampKey: rawStamp,
+                });
+              } else {
+                const peerName = participants[0] === me ? participants[1] : participants[0];
+                if (!peerName) continue;
+                const peer = await getPeerPublicUser(peerName).catch(() => null);
+                if (!peer) continue;
+                const peersMap = { [me]: state.user, [peer.username]: peer };
+                list.push({
+                  id: docSnap.id,
+                  type: 'direct',
+                  name: `@${peer.username}`,
+                  title: `@${peer.username}`,
+                  peer,
+                  members: [state.user, peer],
+                  peersMap,
+                  createdAt: tsToIso(data.createdAt),
+                  lastMessageAt: tsToIso(data.lastMessageAt),
+                  stampKey: rawStamp,
+                });
+              }
             }
             if (mySeq !== convSnapSeq) return;
             list.sort((a, b) => (b.lastMessageAt || b.createdAt).localeCompare(a.lastMessageAt || a.createdAt));
@@ -1729,6 +1968,7 @@
 
             // Check each updated conversation: drain incoming messages into local encrypted vault & delete from Firebase.
             for (const conv of list) {
+              const isGroup = conv.type === 'group';
               if (isFirstLoad) {
                 await refreshLocalPreview(me, conv);
               }
@@ -1739,7 +1979,7 @@
               const mq = query(
                 collection(db, 'conversations', conv.id, 'messages'),
                 where('conversationId', '==', conv.id),
-                limit(50),
+                limit(100),
               );
               getDocs(mq)
                 .then(async (ms) => {
@@ -1748,7 +1988,7 @@
                   for (const docSnap of ms.docs) {
                     const md = docSnap.data();
                     if (md.recipientUsername !== me) continue;
-                    const res = await persistAndDeleteIfRecipient(me, conv.id, docSnap.id, md);
+                    const res = await persistAndDeleteIfRecipient(me, conv.id, docSnap.id, md, isGroup);
                     if (res.inserted) latestIncoming = res.record;
                   }
                   await refreshLocalPreview(me, conv);
@@ -1760,11 +2000,16 @@
                     !isFirstLoad &&
                     conv.id !== state.activeConvId
                   ) {
-                    const dec = await decryptOne(latestIncoming, conv.peer);
+                    const dec = await decryptOne(latestIncoming, conv);
                     const previewText = dec.decryptionError ? 'Could not decrypt message' : dec.plaintext;
                     state.unreadCounts[conv.id] = (state.unreadCounts[conv.id] || 0) + 1;
                     syncDocumentTitle();
-                    showIncomingToast(conv.id, latestIncoming.senderUsername, previewText);
+                    showIncomingToast(
+                      conv.id,
+                      latestIncoming.senderUsername,
+                      previewText,
+                      isGroup ? conv.name : '',
+                    );
                   }
                   render();
                 })
@@ -1789,6 +2034,7 @@
         const conv = state.conversations.find((c) => c.id === convId);
         if (!conv || !db || !state.user) return;
         const me = state.user.username;
+        const isGroup = conv.type === 'group';
 
         state.activeConvId = convId;
         if (state.unreadCounts[convId]) {
@@ -1803,7 +2049,9 @@
         state.loadingMessages = true;
         state.sendError = '';
         state.securityOpen = false;
-        state.safetyNumber = await computeSafetyNumber(state.user.keyFingerprint, conv.peer.keyFingerprint);
+        state.safetyNumber = isGroup
+          ? await computeGroupSafetyNumber(conv.members.map((m) => m.keyFingerprint))
+          : await computeSafetyNumber(state.user.keyFingerprint, conv.peer.keyFingerprint);
 
         // Immediately load encrypted message history from local IndexedDB vault and decrypt for display.
         await renderActiveConversationFromVault(me, conv);
@@ -1827,9 +2075,9 @@
             for (const d of rawDocs) {
               const data = d.data();
               presentIds.add(data.clientMsgId || d.id);
-              await persistAndDeleteIfRecipient(me, convId, d.id, data);
+              await persistAndDeleteIfRecipient(me, convId, d.id, data, isGroup);
             }
-            // Any of our own previously-sent messages no longer in Firebase have been delivered & deleted by the peer.
+            // Any of our own previously-sent messages with no remaining relay docs in Firebase have been delivered & deleted by all recipients.
             const localRows = await vaultGetConversationMessages(me, convId);
             for (const row of localRows) {
               if (
@@ -1880,6 +2128,11 @@
         state.draft = '';
         state.securityOpen = false;
         state.newChatOpen = false;
+        state.newChatMode = 'direct';
+        state.groupName = '';
+        state.groupSelected = [];
+        state.creatingGroup = false;
+        state.groupError = '';
         state.inspectCiphertext = false;
         state.mode = 'signin';
         state.signinKey = '';
@@ -2043,21 +2296,44 @@
           );
           return;
         }
+        const isGroupMode = state.newChatMode === 'group';
+        const maxOthers = MAX_GROUP_MEMBERS - 1;
+        const selectedNames = new Set(state.groupSelected.map((m) => m.username));
+        const isFull = state.groupSelected.length >= maxOthers;
+
         for (const u of state.searchResults) {
+          const isPicked = selectedNames.has(u.username);
+          const isDisabled = isGroupMode && !isPicked && isFull;
           box.appendChild(
             h(
               'button',
               {
                 type: 'button',
-                className: 'conv-item',
+                className: `conv-item ${isDisabled ? 'disabled-pick' : ''}`,
+                disabled: isDisabled,
                 onClick: async () => {
+                  if (isGroupMode) {
+                    if (isPicked) {
+                      state.groupSelected = state.groupSelected.filter((m) => m.username !== u.username);
+                    } else if (!isFull) {
+                      state.groupSelected = [...state.groupSelected, u];
+                    }
+                    state.groupError = '';
+                    render();
+                    return;
+                  }
                   state.newChatOpen = false;
                   try {
                     const { id, peer } = await fb.ensureConversation(state.user.username, u.username);
                     if (!state.conversations.some((c) => c.id === id)) {
                       state.conversations.unshift({
                         id,
+                        type: 'direct',
+                        name: `@${peer.username}`,
+                        title: `@${peer.username}`,
                         peer,
+                        members: [state.user, peer],
+                        peersMap: { [state.user.username]: state.user, [peer.username]: peer },
                         createdAt: new Date().toISOString(),
                         lastMessageAt: new Date().toISOString(),
                       });
@@ -2080,6 +2356,13 @@
                   text: formatFpShort(u.keyFingerprint),
                 }),
               ),
+              isGroupMode
+                ? h(
+                    'span',
+                    { className: `pick-indicator ${isPicked ? 'selected' : ''}`, 'aria-hidden': 'true' },
+                    isPicked ? iconEl('check') : null,
+                  )
+                : null,
             ),
           );
         }
@@ -2709,10 +2992,29 @@
         return h('div', { className: 'auth-layout' }, aside, main);
       }
 
+      function openNewChatModal(mode) {
+        state.newChatOpen = true;
+        state.newChatMode = mode === 'group' ? 'group' : 'direct';
+        state.groupName = '';
+        state.groupSelected = [];
+        state.groupError = '';
+        state.creatingGroup = false;
+        state.searchQuery = '';
+        state.searchResults = [];
+        state.searchError = '';
+        render();
+        triggerUserSearch('');
+      }
+
       // ---------- Render Encrypted Chat Workspace ----------
       function renderWorkspace() {
         const activeConv = state.conversations.find((c) => c.id === state.activeConvId) || null;
-        const filtered = state.conversations.filter((c) => c.peer.username.includes(state.chatFilter.trim().toLowerCase()));
+        const filterQ = state.chatFilter.trim().toLowerCase();
+        const filtered = state.conversations.filter((c) => {
+          if (!filterQ) return true;
+          if ((c.title || '').toLowerCase().includes(filterQ)) return true;
+          return Array.isArray(c.members) && c.members.some((m) => m.username.includes(filterQ));
+        });
 
         const convList = h('div', { className: 'conv-list' });
         if (state.loadingConversations) {
@@ -2722,26 +3024,20 @@
             h(
               'div',
               { className: 'empty-mini' },
-              h('p', { text: state.chatFilter.trim() ? 'No matching chats' : 'No conversations yet' }),
+              h('p', { text: filterQ ? 'No matching chats' : 'No conversations yet' }),
               h('span', {
-                text: state.chatFilter.trim()
-                  ? 'Try a different username.'
-                  : 'Click the new chat icon above to search someone by username.',
+                text: filterQ
+                  ? 'Try a different username or group name.'
+                  : 'Click the new chat icon above to start a direct or group chat.',
               }),
-              !state.chatFilter.trim()
+              !filterQ
                 ? h(
                     'button',
                     {
                       type: 'button',
                       className: 'btn btn-primary',
                       style: 'margin-top:16px;font-size:12px;padding:8px 14px;',
-                      onClick: () => {
-                        state.newChatOpen = true;
-                        state.searchQuery = '';
-                        state.searchResults = [];
-                        render();
-                        triggerUserSearch('');
-                      },
+                      onClick: () => openNewChatModal('direct'),
                     },
                     iconEl('compose'),
                     h('span', { text: 'New chat' }),
@@ -2753,6 +3049,7 @@
           for (const conv of filtered) {
             const isSelected = conv.id === state.activeConvId;
             const unread = state.unreadCounts[conv.id] || 0;
+            const isGroup = conv.type === 'group';
             convList.appendChild(
               h(
                 'button',
@@ -2761,14 +3058,14 @@
                   className: `conv-item ${isSelected ? 'active' : ''}`,
                   onClick: () => openConversationById(conv.id),
                 },
-                createAvatar(conv.peer.username, 'md'),
+                createConvAvatar(conv, 'md'),
                 h(
                   'div',
                   { className: 'conv-body' },
                   h(
                     'div',
                     { className: 'conv-top' },
-                    h('span', { className: 'conv-name', text: `@${conv.peer.username}` }),
+                    h('span', { className: 'conv-name', text: conv.title }),
                     h('span', { className: 'conv-time tabular', text: formatSidebarTime(conv.lastMessageAt) }),
                   ),
                   h(
@@ -2776,7 +3073,9 @@
                     { className: 'conv-bottom' },
                     h('p', {
                       className: `conv-preview ${unread > 0 ? 'unread' : ''}`,
-                      text: state.previews[conv.id] || 'End-to-end encrypted chat',
+                      text:
+                        state.previews[conv.id] ||
+                        (isGroup ? `${conv.members.length} members · Encrypted group` : 'End-to-end encrypted chat'),
                     }),
                     unread > 0
                       ? h('span', { className: 'unread-badge tabular', text: unread > 99 ? '99+' : String(unread) })
@@ -2807,13 +3106,7 @@
                 className: 'icon-btn icon-btn-accent',
                 title: 'New chat',
                 'aria-label': 'New chat',
-                onClick: () => {
-                  state.newChatOpen = true;
-                  state.searchQuery = '';
-                  state.searchResults = [];
-                  render();
-                  triggerUserSearch('');
-                },
+                onClick: () => openNewChatModal('direct'),
               },
               iconEl('compose'),
             ),
@@ -2873,28 +3166,36 @@
               h('h1', { className: 'empty-title', text: 'End-to-end encrypted messaging' }),
               h('p', {
                 className: 'empty-desc',
-                text: "Start a conversation by searching for another user's unique username. All messages are encrypted locally before syncing through Firebase.",
+                text: 'Start a direct chat or an encrypted group chat (up to 5 members). Messages are encrypted locally before syncing through Firebase.',
               }),
               h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'btn btn-primary',
-                  style: 'margin-top:24px;',
-                  onClick: () => {
-                    state.newChatOpen = true;
-                    state.searchQuery = '';
-                    state.searchResults = [];
-                    render();
-                    triggerUserSearch('');
+                'div',
+                { style: 'display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:24px;' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'btn btn-primary',
+                    onClick: () => openNewChatModal('direct'),
                   },
-                },
-                iconEl('compose'),
-                h('span', { text: 'Start a new chat' }),
+                  iconEl('compose'),
+                  h('span', { text: 'Start a new chat' }),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'btn btn-secondary',
+                    onClick: () => openNewChatModal('group'),
+                  },
+                  iconEl('users'),
+                  h('span', { text: 'New group (max 5)' }),
+                ),
               ),
             ),
           );
         } else {
+          const isGroup = activeConv.type === 'group';
           const msgInner = h('div', { className: 'messages-inner' });
           if (state.loadingMessages) {
             msgInner.appendChild(h('div', { className: 'empty-mini' }, iconEl('spinner')));
@@ -2903,9 +3204,15 @@
               h(
                 'div',
                 { className: 'empty-mini', style: 'padding:64px 20px;' },
-                h('p', { text: `Encrypted channel with @${activeConv.peer.username}` }),
+                h('p', {
+                  text: isGroup
+                    ? `Encrypted group: ${activeConv.name}`
+                    : `Encrypted channel with @${activeConv.peer.username}`,
+                }),
                 h('span', {
-                  text: 'Messages are encrypted locally with ECDH P-256 and AES-256-GCM before being stored in Firebase Firestore.',
+                  text: isGroup
+                    ? `Messages are encrypted separately for each of the ${activeConv.members.length} members using ECDH P-256 and AES-256-GCM before relaying through Firebase.`
+                    : 'Messages are encrypted locally with ECDH P-256 and AES-256-GCM before being stored in Firebase Firestore.',
                 }),
               ),
             );
@@ -2925,6 +3232,9 @@
                   h(
                     'div',
                     { className: `bubble ${msg.decryptionError ? 'error' : isMine ? 'mine' : 'theirs'}` },
+                    isGroup && !isMine
+                      ? h('p', { className: 'bubble-sender', text: `@${msg.senderUsername}` })
+                      : null,
                     h('p', { className: 'bubble-text', text: msg.decryptionError || msg.plaintext }),
                     state.inspectCiphertext
                       ? h(
@@ -2963,39 +3273,93 @@
             try {
               const clientMsgId = createClientMsgId();
               const nowIso = new Date().toISOString();
-              const encrypted = await encryptMessage({
-                plaintext: text,
-                myEncPrivateKey: state.keyBundle.encPrivateKey,
-                peerEncPublicKey: activeConv.peer.encPublicKey,
-                conversationId: activeConv.id,
-                senderUsername: state.user.username,
-                recipientUsername: activeConv.peer.username,
-                clientMsgId,
-              });
-              // Save sender's own encrypted copy in local vault before relaying via Firebase.
-              await vaultPutEncryptedMessage(
-                state.user.username,
-                {
-                  id: clientMsgId,
+              if (activeConv.type === 'group') {
+                // 1. Encrypt 1 self-encrypted copy locally so sender can always decrypt after relay deletion.
+                const selfEncrypted = await encryptMessage({
+                  plaintext: text,
+                  myEncPrivateKey: state.keyBundle.encPrivateKey,
+                  peerEncPublicKey: state.keyBundle.encPublicKey,
                   conversationId: activeConv.id,
+                  senderUsername: state.user.username,
+                  recipientUsername: state.user.username,
                   clientMsgId,
+                });
+                // 2. Encrypt pairwise copy for each other member in the group.
+                const others = activeConv.members.filter((m) => m.username !== state.user.username);
+                const recipientEnvelopes = [];
+                for (const member of others) {
+                  const encrypted = await encryptMessage({
+                    plaintext: text,
+                    myEncPrivateKey: state.keyBundle.encPrivateKey,
+                    peerEncPublicKey: member.encPublicKey,
+                    conversationId: activeConv.id,
+                    senderUsername: state.user.username,
+                    recipientUsername: member.username,
+                    clientMsgId,
+                  });
+                  recipientEnvelopes.push({
+                    recipientUsername: member.username,
+                    relayDocId: createClientMsgId(),
+                    encrypted,
+                  });
+                }
+                await vaultPutEncryptedMessage(
+                  state.user.username,
+                  {
+                    id: clientMsgId,
+                    conversationId: activeConv.id,
+                    clientMsgId,
+                    senderUsername: state.user.username,
+                    recipientUsername: state.user.username,
+                    ciphertext: selfEncrypted.ciphertext,
+                    iv: selfEncrypted.iv,
+                    algorithm: selfEncrypted.algorithm,
+                    createdAt: nowIso,
+                  },
+                  'relay-pending',
+                );
+                await renderActiveConversationFromVault(state.user.username, activeConv);
+                await fb.sendGroupEncryptedMessage(
+                  activeConv.id,
+                  state.user.username,
+                  recipientEnvelopes,
+                  clientMsgId,
+                );
+              } else {
+                const encrypted = await encryptMessage({
+                  plaintext: text,
+                  myEncPrivateKey: state.keyBundle.encPrivateKey,
+                  peerEncPublicKey: activeConv.peer.encPublicKey,
+                  conversationId: activeConv.id,
                   senderUsername: state.user.username,
                   recipientUsername: activeConv.peer.username,
-                  ciphertext: encrypted.ciphertext,
-                  iv: encrypted.iv,
-                  algorithm: encrypted.algorithm,
-                  createdAt: nowIso,
-                },
-                'relay-pending',
-              );
-              await renderActiveConversationFromVault(state.user.username, activeConv);
-              await fb.sendEncryptedMessage(
-                activeConv.id,
-                state.user.username,
-                activeConv.peer.username,
-                encrypted,
-                clientMsgId,
-              );
+                  clientMsgId,
+                });
+                // Save sender's own encrypted copy in local vault before relaying via Firebase.
+                await vaultPutEncryptedMessage(
+                  state.user.username,
+                  {
+                    id: clientMsgId,
+                    conversationId: activeConv.id,
+                    clientMsgId,
+                    senderUsername: state.user.username,
+                    recipientUsername: activeConv.peer.username,
+                    ciphertext: encrypted.ciphertext,
+                    iv: encrypted.iv,
+                    algorithm: encrypted.algorithm,
+                    createdAt: nowIso,
+                  },
+                  'relay-pending',
+                );
+                await renderActiveConversationFromVault(state.user.username, activeConv);
+                await fb.sendEncryptedMessage(
+                  activeConv.id,
+                  state.user.username,
+                  activeConv.peer.username,
+                  encrypted,
+                  clientMsgId,
+                );
+              }
               state.draft = '';
             } catch {
               state.sendError = 'Failed to encrypt and save message to Firebase.';
@@ -3033,12 +3397,17 @@
                     },
                     iconEl('back'),
                   ),
-                  createAvatar(activeConv.peer.username, 'md'),
+                  createConvAvatar(activeConv, 'md'),
                   h(
                     'div',
                     { style: 'min-width:0;' },
-                    h('p', { className: 'conv-name', text: `@${activeConv.peer.username}` }),
-                    h('p', { className: 'conv-preview', text: 'End-to-end encrypted · Firebase live sync' }),
+                    h('p', { className: 'conv-name', text: activeConv.title }),
+                    h('p', {
+                      className: 'conv-preview',
+                      text: isGroup
+                        ? `${activeConv.members.length} members · End-to-end encrypted`
+                        : 'End-to-end encrypted · Firebase live sync',
+                    }),
                   ),
                 ),
                 h(
@@ -3081,7 +3450,9 @@
                     rows: '1',
                     className: 'composer-input',
                     maxlength: String(MAX_MESSAGE_CHARS),
-                    placeholder: `Message @${activeConv.peer.username}...`,
+                    placeholder: isGroup
+                      ? `Message ${activeConv.name}...`
+                      : `Message @${activeConv.peer.username}...`,
                     value: state.draft,
                     onInput: (e) => {
                       state.draft = e.target.value;
@@ -3152,12 +3523,17 @@
                     h(
                       'div',
                       { style: 'display:flex;align-items:center;gap:12px;' },
-                      createAvatar(activeConv.peer.username, 'lg'),
+                      createConvAvatar(activeConv, 'lg'),
                       h(
                         'div',
                         { style: 'min-width:0;' },
-                        h('p', { className: 'conv-name', style: 'font-size:16px;', text: `@${activeConv.peer.username}` }),
-                        h('p', { className: 'conv-preview', text: 'End-to-end encrypted' }),
+                        h('p', { className: 'conv-name', style: 'font-size:16px;', text: activeConv.title }),
+                        h('p', {
+                          className: 'conv-preview',
+                          text: isGroup
+                            ? `${activeConv.members.length} members · End-to-end encrypted`
+                            : 'End-to-end encrypted',
+                        }),
                       ),
                     ),
                     h(
@@ -3166,13 +3542,15 @@
                       h(
                         'div',
                         { style: 'display:flex;align-items:center;justify-content:space-between;' },
-                        h('span', { style: 'font-size:12px;font-weight:600;', text: 'Safety number' }),
+                        h('span', { style: 'font-size:12px;font-weight:600;', text: isGroup ? 'Group safety number' : 'Safety number' }),
                         copyBtn('safety', state.safetyNumber),
                       ),
                       h('p', {
                         className: 'card-desc',
                         style: 'font-size:12px;',
-                        text: `Compare this code with @${activeConv.peer.username} out of band to confirm both public keys match.`,
+                        text: isGroup
+                          ? 'Compare this code with everyone in the group to confirm all public keys match.'
+                          : `Compare this code with @${activeConv.peer.username} out of band to confirm both public keys match.`,
                       }),
                       h('div', { className: 'fp-box tabular', text: state.safetyNumber }),
                     ),
@@ -3180,31 +3558,72 @@
                       'div',
                       { className: 'drawer-section' },
                       h('p', { style: 'margin:0;font-size:12px;font-weight:600;', text: 'Session protocol' }),
-                      h('p', { className: 'mono', style: 'margin:4px 0 0;font-size:11px;color:#9eb0ab;', text: ENCRYPTION_ALGORITHM }),
+                      h('p', {
+                        className: 'mono',
+                        style: 'margin:4px 0 0;font-size:11px;color:#9eb0ab;',
+                        text: isGroup ? `${ENCRYPTION_ALGORITHM} · Pairwise fan-out` : ENCRYPTION_ALGORITHM,
+                      }),
                       h('p', { style: 'margin:4px 0 0;font-size:12px;color:#758a85;', text: 'Identity verification: ECDSA P-256' }),
                     ),
-                    h(
-                      'div',
-                      { className: 'drawer-section' },
-                      h(
-                        'div',
-                        { style: 'display:flex;align-items:center;justify-content:space-between;' },
-                        h('span', { style: 'font-size:12px;font-weight:600;', text: 'Peer key fingerprint' }),
-                        copyBtn('peer', activeConv.peer.keyFingerprint),
-                      ),
-                      h('div', { className: 'fp-box tabular', text: formatFpFull(activeConv.peer.keyFingerprint) }),
-                    ),
-                    h(
-                      'div',
-                      { className: 'drawer-section' },
-                      h(
-                        'div',
-                        { style: 'display:flex;align-items:center;justify-content:space-between;' },
-                        h('span', { style: 'font-size:12px;font-weight:600;', text: 'Your key fingerprint' }),
-                        copyBtn('me', state.user.keyFingerprint),
-                      ),
-                      h('div', { className: 'fp-box tabular', text: formatFpFull(state.user.keyFingerprint) }),
-                    ),
+                    isGroup
+                      ? h(
+                          'div',
+                          { className: 'drawer-section' },
+                          h('p', {
+                            style: 'margin:0;font-size:12px;font-weight:600;',
+                            text: `Members (${activeConv.members.length} / ${MAX_GROUP_MEMBERS})`,
+                          }),
+                          h(
+                            'div',
+                            { className: 'group-member-list' },
+                            ...activeConv.members.map((m) =>
+                              h(
+                                'div',
+                                { className: 'group-member-item' },
+                                h(
+                                  'div',
+                                  { className: 'group-member-top' },
+                                  h(
+                                    'div',
+                                    { className: 'group-member-id' },
+                                    createAvatar(m.username, 'sm'),
+                                    h('span', {
+                                      className: 'conv-name',
+                                      style: 'font-size:13px;',
+                                      text: m.username === state.user.username ? `@${m.username} (you)` : `@${m.username}`,
+                                    }),
+                                  ),
+                                  copyBtn(`member-${m.username}`, m.keyFingerprint),
+                                ),
+                                h('p', { className: 'group-member-fp tabular', text: formatFpFull(m.keyFingerprint) }),
+                              ),
+                            ),
+                          ),
+                        )
+                      : h(
+                          'div',
+                          { className: 'drawer-section' },
+                          h(
+                            'div',
+                            { style: 'display:flex;align-items:center;justify-content:space-between;' },
+                            h('span', { style: 'font-size:12px;font-weight:600;', text: 'Peer key fingerprint' }),
+                            copyBtn('peer', activeConv.peer.keyFingerprint),
+                          ),
+                          h('div', { className: 'fp-box tabular', text: formatFpFull(activeConv.peer.keyFingerprint) }),
+                        ),
+                    !isGroup
+                      ? h(
+                          'div',
+                          { className: 'drawer-section' },
+                          h(
+                            'div',
+                            { style: 'display:flex;align-items:center;justify-content:space-between;' },
+                            h('span', { style: 'font-size:12px;font-weight:600;', text: 'Your key fingerprint' }),
+                            copyBtn('me', state.user.keyFingerprint),
+                          ),
+                          h('div', { className: 'fp-box tabular', text: formatFpFull(state.user.keyFingerprint) }),
+                        )
+                      : null,
                   ),
                 ),
               ),
@@ -3215,16 +3634,84 @@
         const shell = h('div', { className: `app-shell ${activeConv ? 'has-active' : ''}` }, sidebar, main);
 
         if (state.newChatOpen) {
+          const isGroupMode = state.newChatMode === 'group';
+          const totalCount = 1 + state.groupSelected.length;
+          const isFull = totalCount >= MAX_GROUP_MEMBERS;
+
           const modalInput = h('input', {
             id: 'modal-search-input',
             type: 'text',
             className: 'input',
             style: 'padding-left:36px;',
-            placeholder: 'Search by unique username...',
+            placeholder: isGroupMode ? 'Search usernames to add...' : 'Search by unique username...',
             spellcheck: 'false',
             value: state.searchQuery,
             onInput: (e) => triggerUserSearch(e.target.value),
           });
+
+          const groupNameInput = isGroupMode
+            ? h('input', {
+                id: 'group-name-input',
+                type: 'text',
+                className: 'input',
+                style: 'margin-top:12px;',
+                maxlength: String(GROUP_NAME_MAX),
+                placeholder: 'Group name (e.g. Weekend Crew)',
+                value: state.groupName,
+                onInput: (e) => {
+                  state.groupName = e.target.value;
+                  state.groupError = '';
+                  const createBtn = document.getElementById('create-group-btn');
+                  if (createBtn) {
+                    createBtn.disabled =
+                      state.creatingGroup ||
+                      !state.groupName.trim() ||
+                      state.groupSelected.length < 1;
+                  }
+                },
+              })
+            : null;
+
+          const handleCreateGroup = async () => {
+            if (state.creatingGroup) return;
+            const trimmedName = state.groupName.trim();
+            if (!trimmedName) {
+              state.groupError = 'Enter a name for the group chat.';
+              render();
+              return;
+            }
+            if (state.groupSelected.length < 1) {
+              state.groupError = 'Add at least 1 other member.';
+              render();
+              return;
+            }
+            if (state.groupSelected.length + 1 > MAX_GROUP_MEMBERS) {
+              state.groupError = `Group chats are limited to ${MAX_GROUP_MEMBERS} members.`;
+              render();
+              return;
+            }
+            state.creatingGroup = true;
+            state.groupError = '';
+            render();
+            try {
+              const conv = await fb.createGroupConversation(
+                state.user.username,
+                trimmedName,
+                state.groupSelected.map((m) => m.username),
+              );
+              if (!state.conversations.some((c) => c.id === conv.id)) {
+                state.conversations.unshift(conv);
+              }
+              state.newChatOpen = false;
+              state.creatingGroup = false;
+              await openConversationById(conv.id);
+            } catch (err) {
+              state.creatingGroup = false;
+              state.groupError = (err && err.message) || 'Could not create encrypted group chat.';
+              render();
+            }
+          };
+
           shell.appendChild(
             h(
               'div',
@@ -3240,7 +3727,7 @@
                 h(
                   'div',
                   { className: 'modal-head' },
-                  h('h2', { text: 'New encrypted chat' }),
+                  h('h2', { text: isGroupMode ? 'New encrypted group' : 'New encrypted chat' }),
                   h(
                     'button',
                     { type: 'button', className: 'icon-btn', 'aria-label': 'Close modal', onClick: () => { state.newChatOpen = false; render(); } },
@@ -3250,13 +3737,118 @@
                 h(
                   'div',
                   { className: 'modal-body' },
-                  h('div', { className: 'search-wrap' }, h('span', { className: 'search-icon' }, iconEl('search')), modalInput),
+                  h(
+                    'div',
+                    { className: 'mini-tabs', role: 'tablist' },
+                    h('button', {
+                      type: 'button',
+                      role: 'tab',
+                      className: `mini-tab ${!isGroupMode ? 'active' : ''}`,
+                      style: 'flex:1;',
+                      'aria-selected': String(!isGroupMode),
+                      text: 'Direct chat',
+                      onClick: () => {
+                        if (!isGroupMode) return;
+                        state.newChatMode = 'direct';
+                        state.groupError = '';
+                        render();
+                      },
+                    }),
+                    h('button', {
+                      type: 'button',
+                      role: 'tab',
+                      className: `mini-tab ${isGroupMode ? 'active' : ''}`,
+                      style: 'flex:1;',
+                      'aria-selected': String(isGroupMode),
+                      text: `Group (max ${MAX_GROUP_MEMBERS})`,
+                      onClick: () => {
+                        if (isGroupMode) return;
+                        state.newChatMode = 'group';
+                        state.groupError = '';
+                        render();
+                      },
+                    }),
+                  ),
+                  groupNameInput,
+                  isGroupMode
+                    ? h(
+                        'div',
+                        { className: 'group-meta-row' },
+                        h('span', { text: 'Members (including you)' }),
+                        h('span', {
+                          className: `group-count tabular ${isFull ? 'full' : ''}`,
+                          text: isFull
+                            ? `${totalCount} / ${MAX_GROUP_MEMBERS} (max reached)`
+                            : `${totalCount} / ${MAX_GROUP_MEMBERS}`,
+                        }),
+                      )
+                    : null,
+                  isGroupMode
+                    ? h(
+                        'div',
+                        { className: 'group-chips' },
+                        h('span', { className: 'member-chip self', text: `@${state.user.username} (you)` }),
+                        ...state.groupSelected.map((m) =>
+                          h(
+                            'span',
+                            { className: 'member-chip' },
+                            h('span', { text: `@${m.username}` }),
+                            h(
+                              'button',
+                              {
+                                type: 'button',
+                                'aria-label': `Remove @${m.username}`,
+                                onClick: () => {
+                                  state.groupSelected = state.groupSelected.filter((x) => x.username !== m.username);
+                                  state.groupError = '';
+                                  render();
+                                },
+                              },
+                              iconEl('close'),
+                            ),
+                          ),
+                        ),
+                      )
+                    : null,
+                  h(
+                    'div',
+                    { className: 'search-wrap', style: isGroupMode ? 'margin-top:12px;' : 'margin-top:14px;' },
+                    h('span', { className: 'search-icon' }, iconEl('search')),
+                    modalInput,
+                  ),
+                  state.groupError
+                    ? h('p', { className: 'helper helper-err', role: 'alert', style: 'margin-top:8px;', text: state.groupError })
+                    : null,
                   h('div', { id: 'modal-search-results', className: 'search-results' }),
+                  isGroupMode
+                    ? h(
+                        'button',
+                        {
+                          id: 'create-group-btn',
+                          type: 'button',
+                          className: 'btn btn-primary',
+                          style: 'width:100%;margin-top:14px;',
+                          disabled:
+                            state.creatingGroup ||
+                            !state.groupName.trim() ||
+                            state.groupSelected.length < 1,
+                          onClick: handleCreateGroup,
+                        },
+                        state.creatingGroup ? iconEl('spinner') : iconEl('users'),
+                        h('span', { text: state.creatingGroup ? 'Creating group...' : 'Create encrypted group' }),
+                      )
+                    : null,
                 ),
               ),
             ),
           );
-          setTimeout(() => { renderSearchResultsOnly(); modalInput.focus(); }, 0);
+          setTimeout(() => {
+            renderSearchResultsOnly();
+            if (!document.activeElement || !document.getElementById('root').contains(document.activeElement)) {
+              if (isGroupMode && !state.groupName && groupNameInput) groupNameInput.focus();
+              else modalInput.focus();
+            }
+          }, 0);
         }
 
         if (state.toast) {
@@ -3277,7 +3869,10 @@
               h(
                 'div',
                 { className: 'toast-body' },
-                h('p', { className: 'toast-title', text: `New message from @${t.senderUsername}` }),
+                h('p', {
+                  className: 'toast-title',
+                  text: t.groupName ? `${t.groupName} · @${t.senderUsername}` : `New message from @${t.senderUsername}`,
+                }),
                 h('p', { className: 'toast-text', text: t.previewText }),
               ),
             ),

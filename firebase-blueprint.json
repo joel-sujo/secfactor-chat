@@ -69,19 +69,37 @@
     },
     "Conversation": {
       "title": "Conversation",
-      "description": "Metadata for a 1:1 end-to-end encrypted conversation between two registered usernames.",
+      "description": "Metadata for a 1:1 or group (max 5 members) end-to-end encrypted conversation.",
       "type": "object",
       "properties": {
         "id": {
           "type": "string",
           "minLength": 8,
           "maxLength": 50,
-          "pattern": "^[a-z0-9_.-]+__[a-z0-9_.-]+$",
-          "description": "Canonical sorted participant ID formatted as userA__userB."
+          "pattern": "^([a-z0-9_.-]+__[a-z0-9_.-]+|grp_[0-9a-f]{24})$",
+          "description": "Canonical sorted 1:1 ID (userA__userB) or group ID (grp_<24 hex>)."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["group"],
+          "description": "Present and equal to 'group' for group conversations; omitted for 1:1 chats."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Display name for group conversations."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9][a-z0-9_.-]{2,23}$",
+          "description": "Username of the group creator."
         },
         "participants": {
           "type": "array",
-          "description": "Bounded sorted 2-element array of lowercase usernames."
+          "description": "Bounded sorted array of lowercase usernames (2 for 1:1, 2 to 5 for groups)."
         },
         "createdAt": {
           "type": "string",
@@ -105,8 +123,8 @@
           "type": "string",
           "minLength": 8,
           "maxLength": 50,
-          "pattern": "^[a-z0-9_.-]+__[a-z0-9_.-]+$",
-          "description": "Parent conversation identifier."
+          "pattern": "^([a-z0-9_.-]+__[a-z0-9_.-]+|grp_[0-9a-f]{24})$",
+          "description": "Parent conversation identifier (1:1 or group)."
         },
         "clientMsgId": {
           "type": "string",

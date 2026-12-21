@@ -22,8 +22,16 @@ service cloud.firestore {
       return name is string && name.size() >= 3 && name.size() <= 24 && name.matches('^[a-z0-9][a-z0-9_.-]{2,23}$');
     }
 
-    function isValidConvId(convId) {
+    function isValidDirectConvId(convId) {
       return convId is string && convId.size() >= 8 && convId.size() <= 50 && convId.matches('^[a-z0-9_.-]+__[a-z0-9_.-]+$');
+    }
+
+    function isValidGroupConvId(convId) {
+      return convId is string && convId.size() == 28 && convId.matches('^grp_[0-9a-f]{24}$');
+    }
+
+    function isValidConvId(convId) {
+      return isValidDirectConvId(convId) || isValidGroupConvId(convId);
     }
 
     function isValidPublicJwk(jwk) {
@@ -49,10 +57,10 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    function isValidConversation(convId, data) {
+    function isValidDirectConversation(convId, data) {
       return data.keys().hasAll(['id', 'participants', 'createdAt', 'lastMessageAt'])
         && data.keys().hasOnly(['id', 'participants', 'createdAt', 'lastMessageAt'])
-        && isValidConvId(convId)
+        && isValidDirectConvId(convId)
         && data.id == convId
         && data.participants is list
         && data.participants.size() == 2
@@ -62,6 +70,46 @@ service cloud.firestore {
         && data.id == data.participants[0] + '__' + data.participants[1]
         && data.createdAt is timestamp
         && data.lastMessageAt is timestamp;
+    }
+
+    function isValidGroupParticipants(p) {
+      return p is list
+        && p.size() >= 2
+        && p.size() <= 5
+        && isValidUsername(p[0])
+        && isValidUsername(p[1])
+        && p[0] < p[1]
+        && (p.size() < 3 || (isValidUsername(p[2]) && p[1] < p[2]))
+        && (p.size() < 4 || (isValidUsername(p[3]) && p[2] < p[3]))
+        && (p.size() < 5 || (isValidUsername(p[4]) && p[3] < p[4]));
+    }
+
+    function allGroupUsersExist(p) {
+      return exists(/databases/$(database)/documents/users/$(p[0]))
+        && exists(/databases/$(database)/documents/users/$(p[1]))
+        && (p.size() < 3 || exists(/databases/$(database)/documents/users/$(p[2])))
+        && (p.size() < 4 || exists(/databases/$(database)/documents/users/$(p[3])))
+        && (p.size() < 5 || exists(/databases/$(database)/documents/users/$(p[4])));
+    }
+
+    function isValidGroupConversation(convId, data) {
+      return data.keys().hasAll(['id', 'type', 'name', 'participants', 'createdBy', 'createdAt', 'lastMessageAt'])
+        && data.keys().hasOnly(['id', 'type', 'name', 'participants', 'createdBy', 'createdAt', 'lastMessageAt'])
+        && isValidGroupConvId(convId)
+        && data.id == convId
+        && data.type == 'group'
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 40
+        && isValidGroupParticipants(data.participants)
+        && isValidUsername(data.createdBy)
+        && data.createdBy in data.participants
+        && data.createdAt is timestamp
+        && data.lastMessageAt is timestamp;
+    }
+
+    function isValidConversation(convId, data) {
+      return isValidDirectConversation(convId, data) || isValidGroupConversation(convId, data);
     }
 
     function isValidEncryptedMessage(convId, data) {
@@ -141,15 +189,19 @@ service cloud.firestore {
       allow delete: if isValidUsername(username);
     }
 
-    // 1:1 conversation metadata (participants must both exist as registered users).
+    // 1:1 and group (max 5 members) conversation metadata.
     match /conversations/{convId} {
       allow get: if isValidConvId(convId);
       allow list: if request.query.limit <= 50;
-      allow create: if isValidConversation(convId, incoming())
+      allow create: if (
+          (isValidDirectConversation(convId, incoming())
+            && exists(/databases/$(database)/documents/users/$(incoming().participants[0]))
+            && exists(/databases/$(database)/documents/users/$(incoming().participants[1])))
+          || (isValidGroupConversation(convId, incoming())
+            && allGroupUsersExist(incoming().participants))
+        )
         && incoming().createdAt == request.time
-        && incoming().lastMessageAt == request.time
-        && exists(/databases/$(database)/documents/users/$(incoming().participants[0]))
-        && exists(/databases/$(database)/documents/users/$(incoming().participants[1]));
+        && incoming().lastMessageAt == request.time;
       allow update: if isValidConversation(convId, incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageAt'])
         && incoming().id == existing().id
