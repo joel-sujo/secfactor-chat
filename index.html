@@ -1276,6 +1276,9 @@
 
       async function vaultPutEncryptedMessage(ownerUsername, msg, storageState) {
         const owner = normalizeUsername(ownerUsername);
+        if (!state.user || state.user.username !== owner) {
+          return { inserted: false, record: msg };
+        }
         const msgIdKey = msg.clientMsgId || msg.id;
         const vaultKey = makeVaultKey(owner, msg.conversationId, msgIdKey);
         const record = {
@@ -1293,6 +1296,9 @@
           storageState: storageState || 'local-encrypted',
         };
         const idb = await openLocalVault();
+        if (!state.user || state.user.username !== owner) {
+          return { inserted: false, record };
+        }
         if (!idb) {
           const inserted = !memoryVaultFallback.has(vaultKey);
           const prev = memoryVaultFallback.get(vaultKey);
@@ -1344,6 +1350,101 @@
           };
           req.onerror = () => resolve([]);
         });
+      }
+
+      function clearAllCookies() {
+        try {
+          const raw = document.cookie;
+          if (!raw) return;
+          const parts = raw.split(';');
+          const paths = new Set(['/']);
+          const segs = (window.location.pathname || '/').split('/').filter(Boolean);
+          let built = '';
+          for (const seg of segs) {
+            built += '/' + seg;
+            paths.add(built);
+            paths.add(built + '/');
+          }
+          const host = window.location.hostname;
+          const domains = [''];
+          if (host && host !== 'localhost' && !/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
+            domains.push(host);
+            const dotParts = host.split('.');
+            if (dotParts.length > 2) {
+              domains.push('.' + dotParts.slice(-2).join('.'));
+            }
+          }
+          for (const part of parts) {
+            const eqIdx = part.indexOf('=');
+            const name = (eqIdx >= 0 ? part.slice(0, eqIdx) : part).trim();
+            if (!name) continue;
+            for (const p of paths) {
+              for (const d of domains) {
+                const domainAttr = d ? `; domain=${d}` : '';
+                document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; max-age=0; path=${p}${domainAttr}`;
+              }
+            }
+          }
+        } catch {
+          // ignore cookie access errors in restricted frames
+        }
+      }
+
+      async function wipeLocalVault() {
+        memoryVaultFallback.clear();
+        const prevPromise = vaultDbPromise;
+        vaultDbPromise = null;
+        if (prevPromise) {
+          try {
+            const idb = await prevPromise;
+            if (idb) {
+              await new Promise((resolve) => {
+                try {
+                  const tx = idb.transaction(VAULT_STORE, 'readwrite');
+                  tx.objectStore(VAULT_STORE).clear();
+                  tx.oncomplete = () => resolve();
+                  tx.onerror = () => resolve();
+                  tx.onabort = () => resolve();
+                } catch {
+                  resolve();
+                }
+              });
+              idb.close();
+            }
+          } catch {
+            // ignore close/clear errors
+          }
+        }
+        if (typeof indexedDB !== 'undefined') {
+          await new Promise((resolve) => {
+            try {
+              const delReq = indexedDB.deleteDatabase(VAULT_DB_NAME);
+              delReq.onsuccess = () => resolve();
+              delReq.onerror = () => resolve();
+              delReq.onblocked = () => resolve();
+            } catch {
+              resolve();
+            }
+          });
+        }
+      }
+
+      async function wipeAllLocalData() {
+        // Clear cookies, in-memory caches, web storage, Cache Storage, and the local encrypted message vault.
+        clearAllCookies();
+        peerCache.clear();
+        memoryVaultFallback.clear();
+        try { window.sessionStorage && window.sessionStorage.clear(); } catch { /* ignore */ }
+        try { window.localStorage && window.localStorage.clear(); } catch { /* ignore */ }
+        if (typeof caches !== 'undefined' && caches.keys) {
+          try {
+            const names = await caches.keys();
+            await Promise.all(names.map((n) => caches.delete(n)));
+          } catch {
+            // ignore cache storage errors
+          }
+        }
+        await wipeLocalVault();
       }
 
       // ---------- Application State (session & private keys stay strictly in memory) ----------
@@ -1758,16 +1859,15 @@
         );
       }
 
-      function signOut(noticeMessage) {
+      async function signOut(noticeMessage) {
         const prevUser = state.user ? state.user.username : '';
         const prevClient = activeClientId;
+        convSnapSeq++;
+        msgSnapSeq++;
         stopSessionMonitor();
         if (unsubMessages) { unsubMessages(); unsubMessages = null; }
         if (unsubConversations) { unsubConversations(); unsubConversations = null; }
         activeClientId = '';
-        if (prevUser && prevClient) {
-          fb.releaseSessionLock(prevUser, prevClient);
-        }
         clearTimeout(toastTimer);
         state.user = null;
         state.keyBundle = null;
@@ -1784,7 +1884,10 @@
         state.mode = 'signin';
         state.signinKey = '';
         state.uploadedFileName = '';
-        state.signinNotice = typeof noticeMessage === 'string' ? noticeMessage : '';
+        state.signinNotice =
+          typeof noticeMessage === 'string' && noticeMessage
+            ? `${noticeMessage} All cookies and locally stored messages were cleared.`
+            : 'Signed out. All cookies and locally stored messages were cleared.';
         state.signinError = '';
         lastPreviewStamp.clear();
         seenLastMsgIds.clear();
@@ -1792,6 +1895,11 @@
         hasLoadedConversationsOnce = false;
         syncDocumentTitle();
         render();
+
+        if (prevUser && prevClient) {
+          fb.releaseSessionLock(prevUser, prevClient);
+        }
+        await wipeAllLocalData();
       }
 
       // ---------- Username Check & User Search ----------
