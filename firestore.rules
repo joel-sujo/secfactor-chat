@@ -192,57 +192,6 @@ service cloud.firestore {
         && (a.size() < 30 || (isValidUsername(a[29]) && a[28] < a[29] && (a[29] in p)));
     }
 
-    function hasStandardUsernameInList(list) {
-      return list is list
-        && ((list.size() >= 1 && isValidStandardUsername(list[0]))
-          || (list.size() >= 2 && isValidStandardUsername(list[1]))
-          || (list.size() >= 3 && isValidStandardUsername(list[2]))
-          || (list.size() >= 4 && isValidStandardUsername(list[3]))
-          || (list.size() >= 5 && isValidStandardUsername(list[4]))
-          || (list.size() >= 6 && isValidStandardUsername(list[5]))
-          || (list.size() >= 7 && isValidStandardUsername(list[6]))
-          || (list.size() >= 8 && isValidStandardUsername(list[7]))
-          || (list.size() >= 9 && isValidStandardUsername(list[8]))
-          || (list.size() >= 10 && isValidStandardUsername(list[9]))
-          || (list.size() >= 11 && isValidStandardUsername(list[10]))
-          || (list.size() >= 12 && isValidStandardUsername(list[11]))
-          || (list.size() >= 13 && isValidStandardUsername(list[12]))
-          || (list.size() >= 14 && isValidStandardUsername(list[13]))
-          || (list.size() >= 15 && isValidStandardUsername(list[14]))
-          || (list.size() >= 16 && isValidStandardUsername(list[15]))
-          || (list.size() >= 17 && isValidStandardUsername(list[16]))
-          || (list.size() >= 18 && isValidStandardUsername(list[17]))
-          || (list.size() >= 19 && isValidStandardUsername(list[18]))
-          || (list.size() >= 20 && isValidStandardUsername(list[19]))
-          || (list.size() >= 21 && isValidStandardUsername(list[20]))
-          || (list.size() >= 22 && isValidStandardUsername(list[21]))
-          || (list.size() >= 23 && isValidStandardUsername(list[22]))
-          || (list.size() >= 24 && isValidStandardUsername(list[23]))
-          || (list.size() >= 25 && isValidStandardUsername(list[24]))
-          || (list.size() >= 26 && isValidStandardUsername(list[25]))
-          || (list.size() >= 27 && isValidStandardUsername(list[26]))
-          || (list.size() >= 28 && isValidStandardUsername(list[27]))
-          || (list.size() >= 29 && isValidStandardUsername(list[28]))
-          || (list.size() >= 30 && isValidStandardUsername(list[29])));
-    }
-
-    function canAuthorizeGroupAdminUpdate() {
-      return (!('admins' in existing())
-          && (!isValidEmailUsername(existing().createdBy)
-            || (request.auth != null
-              && request.auth.token.email is string
-              && request.auth.token.email_verified == true
-              && request.auth.token.email.lower() == existing().createdBy)))
-        || ('admins' in existing()
-          && existing().admins is list
-          && existing().admins.size() >= 1
-          && (hasStandardUsernameInList(existing().admins)
-            || (request.auth != null
-              && request.auth.token.email is string
-              && request.auth.token.email_verified == true
-              && (request.auth.token.email.lower() in existing().admins))));
-    }
-
     function isValidGroupAdminUpdate(convId, data) {
       return existing().type == 'group'
         && isValidGroupConversation(convId, data)
@@ -252,8 +201,7 @@ service cloud.firestore {
         && data.type == existing().type
         && data.createdBy == existing().createdBy
         && data.createdAt == existing().createdAt
-        && data.lastMessageAt == existing().lastMessageAt
-        && canAuthorizeGroupAdminUpdate();
+        && data.lastMessageAt == existing().lastMessageAt;
     }
 
     function isValidGroupConversation(convId, data) {

@@ -4517,8 +4517,8 @@
                       state.googleSigningIn = true;
                       render();
                       try {
-                        const { user: gStored, bundle } = await fb.signInWithGoogle();
                         await awaitPendingSignOut();
+                        const { user: gStored, bundle } = await fb.signInWithGoogle();
                         const myClientId = createClientMsgId();
                         await fb.acquireSessionLock(gStored.username, myClientId);
                         activeClientId = myClientId;
@@ -4697,9 +4697,6 @@
                       state.regError = '';
                       render();
                       try {
-                        if (auth && auth.currentUser) {
-                          await firebaseSignOut(auth).catch(() => {});
-                        }
                         const created = state.pendingBundle.username;
                         await fb.registerPublicUser(state.pendingBundle);
                         state.generatedKey = '';
@@ -4858,9 +4855,6 @@
                   render();
                   try {
                     await awaitPendingSignOut();
-                    if (auth && auth.currentUser) {
-                      await firebaseSignOut(auth).catch(() => {});
-                    }
                     const storedUser = await fb.fetchUserForSignIn(u);
                     if (!storedUser) {
                       state.signinError = 'No account found with that username.';
@@ -4992,8 +4986,8 @@
                     state.googleSigningIn = true;
                     render();
                     try {
-                      const { user: gStored, bundle } = await fb.signInWithGoogle();
                       await awaitPendingSignOut();
+                      const { user: gStored, bundle } = await fb.signInWithGoogle();
                       const myClientId = createClientMsgId();
                       await fb.acquireSessionLock(gStored.username, myClientId);
                       activeClientId = myClientId;
@@ -7562,8 +7556,8 @@
           state.unlocking = true;
           render();
           try {
-            const { user: gStored, bundle, googleUser } = await fb.signInWithGoogle();
             await awaitPendingSignOut();
+            const { user: gStored, bundle, googleUser } = await fb.signInWithGoogle();
             if (normalizeUsername(gStored.username) !== normalizeUsername(u) || (lu.googleUid && googleUser.uid !== lu.googleUid)) {
               state.unlockError = `Please select the locked Google account (${formatHandle(u)}).`;
               return;
@@ -7626,9 +7620,6 @@
               return;
             }
             await awaitPendingSignOut();
-            if (auth && auth.currentUser) {
-              await firebaseSignOut(auth).catch(() => {});
-            }
             const unlockClientId = activeClientId || createClientMsgId();
             await fb.acquireSessionLock(u, unlockClientId);
             activeClientId = unlockClientId;
