@@ -156,24 +156,76 @@ service cloud.firestore {
         && (p.size() < 30 || (isValidUsername(p[29]) && p[28] < p[29]));
     }
 
+    function isValidGroupAdmins(a, p) {
+      return a is list
+        && a.size() >= 1
+        && a.size() <= 30
+        && isValidUsername(a[0]) && (a[0] in p)
+        && (a.size() < 2 || (isValidUsername(a[1]) && a[0] < a[1] && (a[1] in p)))
+        && (a.size() < 3 || (isValidUsername(a[2]) && a[1] < a[2] && (a[2] in p)))
+        && (a.size() < 4 || (isValidUsername(a[3]) && a[2] < a[3] && (a[3] in p)))
+        && (a.size() < 5 || (isValidUsername(a[4]) && a[3] < a[4] && (a[4] in p)))
+        && (a.size() < 6 || (isValidUsername(a[5]) && a[4] < a[5] && (a[5] in p)))
+        && (a.size() < 7 || (isValidUsername(a[6]) && a[5] < a[6] && (a[6] in p)))
+        && (a.size() < 8 || (isValidUsername(a[7]) && a[6] < a[7] && (a[7] in p)))
+        && (a.size() < 9 || (isValidUsername(a[8]) && a[7] < a[8] && (a[8] in p)))
+        && (a.size() < 10 || (isValidUsername(a[9]) && a[8] < a[9] && (a[9] in p)))
+        && (a.size() < 11 || (isValidUsername(a[10]) && a[9] < a[10] && (a[10] in p)))
+        && (a.size() < 12 || (isValidUsername(a[11]) && a[10] < a[11] && (a[11] in p)))
+        && (a.size() < 13 || (isValidUsername(a[12]) && a[11] < a[12] && (a[12] in p)))
+        && (a.size() < 14 || (isValidUsername(a[13]) && a[12] < a[13] && (a[13] in p)))
+        && (a.size() < 15 || (isValidUsername(a[14]) && a[13] < a[14] && (a[14] in p)))
+        && (a.size() < 16 || (isValidUsername(a[15]) && a[14] < a[15] && (a[15] in p)))
+        && (a.size() < 17 || (isValidUsername(a[16]) && a[15] < a[16] && (a[16] in p)))
+        && (a.size() < 18 || (isValidUsername(a[17]) && a[16] < a[17] && (a[17] in p)))
+        && (a.size() < 19 || (isValidUsername(a[18]) && a[17] < a[18] && (a[18] in p)))
+        && (a.size() < 20 || (isValidUsername(a[19]) && a[18] < a[19] && (a[19] in p)))
+        && (a.size() < 21 || (isValidUsername(a[20]) && a[19] < a[20] && (a[20] in p)))
+        && (a.size() < 22 || (isValidUsername(a[21]) && a[20] < a[21] && (a[21] in p)))
+        && (a.size() < 23 || (isValidUsername(a[22]) && a[21] < a[22] && (a[22] in p)))
+        && (a.size() < 24 || (isValidUsername(a[23]) && a[22] < a[23] && (a[23] in p)))
+        && (a.size() < 25 || (isValidUsername(a[24]) && a[23] < a[24] && (a[24] in p)))
+        && (a.size() < 26 || (isValidUsername(a[25]) && a[24] < a[25] && (a[25] in p)))
+        && (a.size() < 27 || (isValidUsername(a[26]) && a[25] < a[26] && (a[26] in p)))
+        && (a.size() < 28 || (isValidUsername(a[27]) && a[26] < a[27] && (a[27] in p)))
+        && (a.size() < 29 || (isValidUsername(a[28]) && a[27] < a[28] && (a[28] in p)))
+        && (a.size() < 30 || (isValidUsername(a[29]) && a[28] < a[29] && (a[29] in p)));
+    }
+
+    function canAuthorizeGroupAdminUpdate() {
+      return (!('admins' in existing())
+          && (!isValidEmailUsername(existing().createdBy)
+            || (request.auth != null
+              && request.auth.token.email is string
+              && request.auth.token.email_verified == true
+              && request.auth.token.email.lower() == existing().createdBy)))
+        || ('admins' in existing()
+          && existing().admins is list
+          && existing().admins.size() >= 1
+          && (!(existing().admins.size() == 1 && isValidEmailUsername(existing().admins[0]))
+            || request.auth != null)
+          && (request.auth == null
+            || (request.auth.token.email is string
+              && request.auth.token.email_verified == true
+              && (request.auth.token.email.lower() in existing().admins))));
+    }
+
     function isValidGroupAdminUpdate(convId, data) {
       return existing().type == 'group'
         && isValidGroupConversation(convId, data)
-        && data.diff(existing()).affectedKeys().hasOnly(['name', 'participants'])
+        && ('admins' in data)
+        && data.diff(existing()).affectedKeys().hasOnly(['name', 'participants', 'admins'])
         && data.id == existing().id
         && data.type == existing().type
         && data.createdBy == existing().createdBy
         && data.createdAt == existing().createdAt
         && data.lastMessageAt == existing().lastMessageAt
-        && (!isValidEmailUsername(existing().createdBy)
-          || (request.auth != null
-            && request.auth.token.email is string
-            && request.auth.token.email.lower() == existing().createdBy));
+        && canAuthorizeGroupAdminUpdate();
     }
 
     function isValidGroupConversation(convId, data) {
       return data.keys().hasAll(['id', 'type', 'name', 'participants', 'createdBy', 'createdAt', 'lastMessageAt'])
-        && data.keys().hasOnly(['id', 'type', 'name', 'participants', 'createdBy', 'createdAt', 'lastMessageAt'])
+        && data.keys().hasOnly(['id', 'type', 'name', 'participants', 'createdBy', 'admins', 'createdAt', 'lastMessageAt'])
         && isValidGroupConvId(convId)
         && data.id == convId
         && data.type == 'group'
@@ -182,7 +234,8 @@ service cloud.firestore {
         && data.name.size() <= 40
         && isValidGroupParticipants(data.participants)
         && isValidUsername(data.createdBy)
-        && data.createdBy in data.participants
+        && (('admins' in data && isValidGroupAdmins(data.admins, data.participants))
+          || (!('admins' in data) && (data.createdBy in data.participants)))
         && data.createdAt is timestamp
         && data.lastMessageAt is timestamp;
     }
@@ -282,6 +335,9 @@ service cloud.firestore {
             && exists(/databases/$(database)/documents/users/$(incoming().participants[0]))
             && exists(/databases/$(database)/documents/users/$(incoming().participants[1])))
           || (isValidGroupConversation(convId, incoming())
+            && (incoming().createdBy in incoming().participants)
+            && (!('admins' in incoming())
+              || (incoming().admins.size() == 1 && incoming().admins[0] == incoming().createdBy))
             && exists(/databases/$(database)/documents/users/$(incoming().createdBy)))
         )
         && incoming().createdAt == request.time

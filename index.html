@@ -597,17 +597,78 @@
       .bubble-sender {
         margin: 0 0 3px; font-size: 11px; font-weight: 600; color: var(--dark-accent);
       }
-      .group-member-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+      .group-member-list {
+        display: flex; flex-direction: column; margin-top: 8px;
+        border-top: 1px solid var(--line);
+      }
       .group-member-item {
-        background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 10px;
+        padding: 10px 2px; border-bottom: 1px solid var(--line);
       }
       .group-member-top {
-        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
       }
-      .group-member-id { display: flex; align-items: center; gap: 8px; min-width: 0; }
+      .group-member-id { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
       .group-member-fp {
-        margin: 6px 0 0; font-family: var(--font-mono); font-size: 10px; color: var(--ink-subtle); word-break: break-all;
+        margin: 2px 0 0; font-family: var(--font-mono); font-size: 11px;
+        color: var(--ink-subtle); letter-spacing: 0.02em;
       }
+      .clean-member-list {
+        margin-top: 12px; max-height: 54vh; overflow-y: auto;
+        border-top: 1px solid var(--line);
+      }
+      .clean-member-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        padding: 10px 2px; border-bottom: 1px solid var(--line);
+      }
+      .clean-member-main {
+        display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;
+      }
+      .clean-member-text { min-width: 0; flex: 1; }
+      .clean-member-name-row {
+        display: flex; align-items: center; gap: 6px; min-width: 0;
+      }
+      .clean-member-name {
+        font-size: 13.5px; font-weight: 500; color: var(--ink);
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .clean-member-you {
+        font-size: 12px; font-weight: 400; color: var(--ink-subtle); flex-shrink: 0;
+      }
+      .clean-member-meta {
+        margin: 2px 0 0; font-size: 11.5px; color: var(--ink-muted);
+        display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      }
+      .clean-member-right {
+        display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+      }
+      .role-tag-admin {
+        font-size: 11px; font-weight: 600; color: #7bd4bf;
+        letter-spacing: 0.01em; white-space: nowrap; flex-shrink: 0;
+      }
+      .btn-role-sm {
+        background: transparent; color: var(--ink-muted);
+        border: 1px solid var(--line-strong); border-radius: 6px;
+        padding: 4px 9px; font-size: 11px; font-weight: 600;
+        cursor: pointer; flex-shrink: 0; white-space: nowrap;
+        transition: background 150ms ease, color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+      }
+      .btn-role-sm:hover:not(:disabled) {
+        background: var(--surface-hover); color: var(--ink); border-color: var(--dark-accent);
+      }
+      .btn-role-sm.active {
+        background: rgba(23, 132, 108, 0.14); color: #7bd4bf;
+        border-color: rgba(123, 212, 191, 0.35);
+      }
+      .btn-role-sm.active:hover:not(:disabled) {
+        background: rgba(245, 185, 113, 0.12); color: #f5b971;
+        border-color: rgba(245, 185, 113, 0.35);
+      }
+      .btn-role-sm:disabled { opacity: 0.4; cursor: not-allowed; }
+      .header-link-btn {
+        background: transparent; border: 0; padding: 0; margin: 0;
+        color: inherit; font: inherit; cursor: pointer; text-align: left;
+      }
+      .header-link-btn:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 
       .lock-shell {
         min-height: 100dvh; width: 100%; background: var(--canvas);
@@ -694,19 +755,24 @@
         white-space: nowrap; flex-shrink: 0; line-height: 1.45;
       }
       .group-settings-list {
-        margin-top: 10px; max-height: 220px; overflow-y: auto;
-        display: flex; flex-direction: column; gap: 8px;
+        margin-top: 10px; max-height: 240px; overflow-y: auto;
+        border-top: 1px solid var(--line);
       }
       .group-settings-row {
         display: flex; align-items: center; justify-content: space-between; gap: 10px;
-        background: var(--canvas); border: 1px solid var(--line);
-        border-radius: 8px; padding: 8px 10px;
+        padding: 9px 2px; border-bottom: 1px solid var(--line);
+      }
+      @media (max-width: 520px) {
+        .group-settings-row { flex-wrap: wrap; gap: 8px; }
+        .group-settings-row .clean-member-main { flex-basis: 100%; }
+        .group-settings-row .clean-member-right { width: 100%; justify-content: flex-end; }
       }
       .btn-remove-sm {
         background: transparent; color: var(--err);
         border: 1px solid var(--err-border); border-radius: 6px;
-        padding: 4px 10px; font-size: 11.5px; font-weight: 600;
-        cursor: pointer; flex-shrink: 0; transition: background 150ms ease, opacity 150ms ease;
+        padding: 4px 10px; font-size: 11px; font-weight: 600;
+        cursor: pointer; flex-shrink: 0; white-space: nowrap;
+        transition: background 150ms ease, opacity 150ms ease;
       }
       .btn-remove-sm:hover:not(:disabled) { background: var(--err-bg); }
       .btn-remove-sm:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -924,11 +990,26 @@
         if (!u) return '';
         return u.includes('@') ? u : `@${u}`;
       }
+      function getGroupAdmins(conv) {
+        if (!conv || conv.type !== 'group') return [];
+        const raw =
+          Array.isArray(conv.admins) && conv.admins.length > 0
+            ? conv.admins
+            : conv.createdBy
+              ? [conv.createdBy]
+              : [];
+        const set = new Set();
+        for (const a of raw) {
+          const u = normalizeUsername(a);
+          if (u) set.add(u);
+        }
+        return Array.from(set).sort();
+      }
       function isGroupAdmin(conv, rawUsername) {
         if (!conv || conv.type !== 'group') return false;
         const actor = normalizeUsername(rawUsername || (state.user && state.user.username));
         if (!actor) return false;
-        return normalizeUsername(conv.createdBy) === actor;
+        return getGroupAdmins(conv).includes(actor);
       }
       function convHasGoogleAccount(conv) {
         if (!conv) return isGoogleAccount(state.user);
@@ -1643,12 +1724,14 @@
           const convId = `grp_${createClientMsgId().slice(0, 24)}`;
           const path = `conversations/${convId}`;
           try {
+            const creator = normalizeUsername(me);
             await setDoc(doc(database, 'conversations', convId), {
               id: convId,
               type: 'group',
               name,
               participants,
-              createdBy: normalizeUsername(me),
+              createdBy: creator,
+              admins: [creator],
               createdAt: serverTimestamp(),
               lastMessageAt: serverTimestamp(),
             });
@@ -1668,7 +1751,8 @@
               peer: null,
               members,
               peersMap,
-              createdBy: normalizeUsername(me),
+              createdBy: creator,
+              admins: [creator],
               createdAt: new Date().toISOString(),
               lastMessageAt: new Date().toISOString(),
               stampKey: 'pending',
@@ -1682,24 +1766,33 @@
           }
         },
 
-        async updateGroupSettings(convId, adminUsername, rawGroupName, memberUsernames) {
+        async updateGroupSettings(convId, actorUsername, rawGroupName, memberUsernames, adminUsernames) {
           const database = await ensureDb();
-          const admin = normalizeUsername(adminUsername);
+          const actor = normalizeUsername(actorUsername);
           const name = String(rawGroupName || '').trim();
           if (!name || name.length > GROUP_NAME_MAX) {
             throw new Error(`Enter a group name (1–${GROUP_NAME_MAX} characters).`);
           }
-          const uniqueSet = new Set([admin]);
+          const participantSet = new Set();
           for (const raw of memberUsernames || []) {
             const u = normalizeUsername(raw);
-            if (u) uniqueSet.add(u);
+            if (u) participantSet.add(u);
           }
-          const participants = Array.from(uniqueSet).sort();
+          const participants = Array.from(participantSet).sort();
           if (participants.length < 2) {
             throw new Error('Group chats must have at least 2 members.');
           }
           if (participants.length > MAX_GROUP_MEMBERS) {
             throw new Error(`Group chats are limited to ${MAX_GROUP_MEMBERS} members.`);
+          }
+          const adminSet = new Set();
+          for (const raw of adminUsernames || []) {
+            const u = normalizeUsername(raw);
+            if (u && participantSet.has(u)) adminSet.add(u);
+          }
+          const admins = Array.from(adminSet).sort();
+          if (admins.length < 1) {
+            throw new Error('Group chats must have at least 1 admin.');
           }
           const members = [];
           const peersMap = {};
@@ -1721,12 +1814,18 @@
               if (existing.type !== 'group') {
                 throw new Error('Only group chats support group settings.');
               }
-              if (normalizeUsername(existing.createdBy) !== admin) {
-                throw new Error('Only the group admin can change group settings.');
+              const existingAdmins =
+                Array.isArray(existing.admins) && existing.admins.length > 0
+                  ? existing.admins.map(normalizeUsername)
+                  : existing.createdBy
+                    ? [normalizeUsername(existing.createdBy)]
+                    : [];
+              if (!existingAdmins.includes(actor)) {
+                throw new Error('Only group admins can change group settings.');
               }
-              tx.update(convRef, { name, participants });
+              tx.update(convRef, { name, participants, admins });
             });
-            return { name, participants, members, peersMap };
+            return { name, participants, admins, members, peersMap };
           } catch (err) {
             if (
               err &&
@@ -2392,12 +2491,15 @@
         groupSettingsConvId: null,
         groupSettingsName: '',
         groupSettingsMembers: [],
+        groupSettingsAdmins: [],
         groupSettingsSearch: '',
         groupSettingsResults: [],
         groupSettingsSearching: false,
         groupSettingsSearchError: '',
         groupSettingsSaving: false,
         groupSettingsError: '',
+        groupMembersOpen: false,
+        groupMembersFilter: '',
       };
 
       const BASE_TITLE = 'Keylock — End-to-End Encrypted Messaging';
@@ -2659,10 +2761,13 @@
         state.groupSettingsConvId = null;
         state.groupSettingsName = '';
         state.groupSettingsMembers = [];
+        state.groupSettingsAdmins = [];
         state.groupSettingsSearch = '';
         state.groupSettingsResults = [];
         state.groupSettingsError = '';
         state.groupSettingsSaving = false;
+        state.groupMembersOpen = false;
+        state.groupMembersFilter = '';
         clearTimeout(groupSearchTimer);
         state.msgDetailsId = null;
         state.msgDetailsError = '';
@@ -2996,6 +3101,12 @@
                 }
                 if (members.length < 2) continue;
                 const gName = data.name || 'Group chat';
+                const convAdmins =
+                  Array.isArray(data.admins) && data.admins.length > 0
+                    ? data.admins.map(normalizeUsername)
+                    : data.createdBy
+                      ? [normalizeUsername(data.createdBy)]
+                      : [];
                 list.push({
                   id: docSnap.id,
                   type: 'group',
@@ -3005,6 +3116,7 @@
                   members,
                   peersMap,
                   createdBy: data.createdBy || '',
+                  admins: convAdmins,
                   createdAt: tsToIso(data.createdAt),
                   lastMessageAt: tsToIso(data.lastMessageAt),
                   stampKey: rawStamp,
@@ -3057,6 +3169,7 @@
                 state.securityOpen = false;
                 state.groupSettingsOpen = false;
                 state.groupSettingsConvId = null;
+                state.groupMembersOpen = false;
                 state.msgDetailsId = null;
               } else if (updatedActive.type === 'group') {
                 if (!isGroupAdmin(updatedActive)) {
@@ -3159,6 +3272,8 @@
         state.securityOpen = false;
         state.groupSettingsOpen = false;
         state.groupSettingsError = '';
+        state.groupMembersOpen = false;
+        state.groupMembersFilter = '';
         state.msgDetailsId = null;
         state.msgDetailsError = '';
         state.msgDetailsRefreshing = false;
@@ -3276,10 +3391,13 @@
         state.groupSettingsConvId = null;
         state.groupSettingsName = '';
         state.groupSettingsMembers = [];
+        state.groupSettingsAdmins = [];
         state.groupSettingsSearch = '';
         state.groupSettingsResults = [];
         state.groupSettingsError = '';
         state.groupSettingsSaving = false;
+        state.groupMembersOpen = false;
+        state.groupMembersFilter = '';
         clearTimeout(groupSearchTimer);
         state.msgDetailsId = null;
         state.msgDetailsError = '';
@@ -3570,6 +3688,18 @@
         }
       }
 
+      function closeGroupMembersModal() {
+        state.groupMembersOpen = false;
+        state.groupMembersFilter = '';
+        render();
+      }
+
+      function openGroupMembersModal() {
+        state.groupMembersOpen = true;
+        state.groupMembersFilter = '';
+        render();
+      }
+
       function closeGroupSettingsModal() {
         clearTimeout(groupSearchTimer);
         groupSearchSeq++;
@@ -3577,6 +3707,7 @@
         state.groupSettingsConvId = null;
         state.groupSettingsName = '';
         state.groupSettingsMembers = [];
+        state.groupSettingsAdmins = [];
         state.groupSettingsSearch = '';
         state.groupSettingsResults = [];
         state.groupSettingsSearching = false;
@@ -3588,10 +3719,11 @@
 
       function openGroupSettingsModal(conv) {
         if (!conv || !isGroupAdmin(conv)) return;
-        const adminName = normalizeUsername(conv.createdBy);
+        const admins = getGroupAdmins(conv);
+        const adminSet = new Set(admins);
         const sortedMembers = (conv.members || []).slice().sort((a, b) => {
-          const aAdmin = normalizeUsername(a.username) === adminName;
-          const bAdmin = normalizeUsername(b.username) === adminName;
+          const aAdmin = adminSet.has(normalizeUsername(a.username));
+          const bAdmin = adminSet.has(normalizeUsername(b.username));
           if (aAdmin !== bAdmin) return aAdmin ? -1 : 1;
           return a.username.localeCompare(b.username);
         });
@@ -3599,6 +3731,7 @@
         state.groupSettingsConvId = conv.id;
         state.groupSettingsName = conv.name || conv.title || '';
         state.groupSettingsMembers = sortedMembers;
+        state.groupSettingsAdmins = admins;
         state.groupSettingsSearch = '';
         state.groupSettingsResults = [];
         state.groupSettingsSearching = false;
@@ -4938,6 +5071,7 @@
                         state.activeConvId = null;
                         state.securityOpen = false;
                         state.groupSettingsOpen = false;
+                        state.groupMembersOpen = false;
                         render();
                       },
                     },
@@ -4954,16 +5088,25 @@
                       isGroup && isGroupAdmin(activeConv) ? adminBadgeEl() : null,
                       activeHasGoogle ? googleBadgeEl() : null,
                     ),
-                    h('p', {
-                      className: 'conv-preview',
-                      text: activeHasGoogle
-                        ? isGroup
-                          ? `${activeConv.members.length} members · Includes Google account · Lower security (pink)`
-                          : 'Includes Google account · Lower security (pink)'
-                        : isGroup
-                          ? `${activeConv.members.length} members · Normal accounts only (green)`
-                          : 'Normal accounts only · End-to-end encrypted (green)',
-                    }),
+                    isGroup
+                      ? h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'conv-preview header-link-btn',
+                            title: 'View group members',
+                            text: activeHasGoogle
+                              ? `${activeConv.members.length} members · Pink chat (includes Google account)`
+                              : `${activeConv.members.length} members · Green chat (standard accounts)`,
+                            onClick: openGroupMembersModal,
+                          },
+                        )
+                      : h('p', {
+                          className: 'conv-preview',
+                          text: activeHasGoogle
+                            ? 'Includes Google account · Lower security (pink)'
+                            : 'Normal accounts only · End-to-end encrypted (green)',
+                        }),
                   ),
                 ),
                 h(
@@ -4980,6 +5123,19 @@
                     iconEl('code'),
                     h('span', { className: 'hide-sm', text: state.inspectCiphertext ? 'Hide ciphertext' : 'Inspect ciphertext' }),
                   ),
+                  isGroup
+                    ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: `icon-btn ${state.groupMembersOpen ? 'active' : ''}`,
+                          title: 'Group members',
+                          'aria-label': 'Group members',
+                          onClick: openGroupMembersModal,
+                        },
+                        iconEl('users'),
+                      )
+                    : null,
                   isGroup && isGroupAdmin(activeConv)
                     ? h(
                         'button',
@@ -5153,43 +5309,72 @@
                       ? h(
                           'div',
                           { className: 'drawer-section' },
-                          h('p', {
-                            style: 'margin:0;font-size:12px;font-weight:600;',
-                            text: `Members (${activeConv.members.length} / ${MAX_GROUP_MEMBERS})`,
-                          }),
+                          h(
+                            'div',
+                            { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;' },
+                            h('p', {
+                              style: 'margin:0;font-size:12px;font-weight:600;',
+                              text: `Members (${activeConv.members.length} / ${MAX_GROUP_MEMBERS})`,
+                            }),
+                            h('button', {
+                              type: 'button',
+                              className: 'link-btn',
+                              text: 'View all',
+                              onClick: () => {
+                                state.securityOpen = false;
+                                openGroupMembersModal();
+                              },
+                            }),
+                          ),
                           h(
                             'div',
                             { className: 'group-member-list' },
-                            ...activeConv.members.map((m) =>
-                              h(
-                                'div',
-                                { className: 'group-member-item' },
-                                h(
+                            ...activeConv.members
+                              .slice()
+                              .sort((a, b) => {
+                                const aA = isGroupAdmin(activeConv, a.username);
+                                const bA = isGroupAdmin(activeConv, b.username);
+                                if (aA !== bA) return aA ? -1 : 1;
+                                return a.username.localeCompare(b.username);
+                              })
+                              .map((m) => {
+                                const mIsAdmin = isGroupAdmin(activeConv, m.username);
+                                const mIsGoogle = isGoogleAccount(m);
+                                const mIsMe = normalizeUsername(m.username) === normalizeUsername(state.user.username);
+                                return h(
                                   'div',
-                                  { className: 'group-member-top' },
+                                  { className: 'group-member-item' },
                                   h(
                                     'div',
-                                    { className: 'group-member-id' },
-                                    createAvatar(m.username, 'sm'),
+                                    { className: 'group-member-top' },
                                     h(
                                       'div',
-                                      { className: 'name-with-badge' },
-                                      h('span', {
-                                        className: 'conv-name',
-                                        style: 'font-size:13px;',
-                                        text: m.username === state.user.username ? `${formatHandle(m.username)} (you)` : formatHandle(m.username),
-                                      }),
-                                      normalizeUsername(m.username) === normalizeUsername(activeConv.createdBy)
-                                        ? adminBadgeEl()
-                                        : null,
-                                      isGoogleAccount(m) ? googleBadgeEl() : null,
+                                      { className: 'group-member-id' },
+                                      createAvatar(m.username, 'sm'),
+                                      h(
+                                        'div',
+                                        { className: 'clean-member-text' },
+                                        h(
+                                          'div',
+                                          { className: 'clean-member-name-row' },
+                                          h('span', {
+                                            className: 'clean-member-name',
+                                            text: formatHandle(m.username),
+                                          }),
+                                          mIsMe ? h('span', { className: 'clean-member-you', text: '(you)' }) : null,
+                                          mIsAdmin ? adminBadgeEl() : null,
+                                          mIsGoogle ? googleBadgeEl() : null,
+                                        ),
+                                        h('p', {
+                                          className: 'group-member-fp tabular',
+                                          text: `Key ${formatFpShort(m.keyFingerprint)}`,
+                                        }),
+                                      ),
                                     ),
+                                    copyBtn(`member-${m.username}`, m.keyFingerprint),
                                   ),
-                                  copyBtn(`member-${m.username}`, m.keyFingerprint),
-                                ),
-                                h('p', { className: 'group-member-fp tabular', text: formatFpFull(m.keyFingerprint) }),
-                              ),
-                            ),
+                                );
+                              }),
                           ),
                         )
                       : h(
@@ -6058,16 +6243,174 @@
           }
         }
 
+        if (state.groupMembersOpen && activeConv && activeConv.type === 'group') {
+          const allAdmins = getGroupAdmins(activeConv);
+          const adminSet = new Set(allAdmins);
+          const sortedMembers = (activeConv.members || []).slice().sort((a, b) => {
+            const aAdmin = adminSet.has(normalizeUsername(a.username));
+            const bAdmin = adminSet.has(normalizeUsername(b.username));
+            if (aAdmin !== bAdmin) return aAdmin ? -1 : 1;
+            const aMe = normalizeUsername(a.username) === normalizeUsername(state.user.username);
+            const bMe = normalizeUsername(b.username) === normalizeUsername(state.user.username);
+            if (aMe !== bMe) return aMe ? -1 : 1;
+            return a.username.localeCompare(b.username);
+          });
+          const fq = state.groupMembersFilter.trim().toLowerCase();
+          const filteredMembers = fq
+            ? sortedMembers.filter((m) => normalizeUsername(m.username).includes(fq))
+            : sortedMembers;
+
+          const buildMemberRow = (m) => {
+            const u = normalizeUsername(m.username);
+            const isMMe = u === normalizeUsername(state.user.username);
+            const isMAdmin = adminSet.has(u);
+            const isMGoogle = isGoogleAccount(m);
+            const metaParts = [];
+            if (isMAdmin) metaParts.push('Group admin');
+            else metaParts.push('Member');
+            if (isMGoogle) metaParts.push('Google account');
+
+            return h(
+              'div',
+              { className: 'clean-member-row' },
+              h(
+                'div',
+                { className: 'clean-member-main' },
+                createAvatar(m.username, 'sm'),
+                h(
+                  'div',
+                  { className: 'clean-member-text' },
+                  h(
+                    'div',
+                    { className: 'clean-member-name-row' },
+                    h('span', { className: 'clean-member-name', text: formatHandle(m.username) }),
+                    isMMe ? h('span', { className: 'clean-member-you', text: '(you)' }) : null,
+                  ),
+                  h('p', {
+                    className: 'clean-member-meta',
+                    text: metaParts.join(' · '),
+                  }),
+                ),
+              ),
+              h(
+                'div',
+                { className: 'clean-member-right' },
+                isMAdmin ? adminBadgeEl() : null,
+                isMGoogle ? googleBadgeEl() : null,
+              ),
+            );
+          };
+
+          shell.appendChild(
+            h(
+              'div',
+              {
+                className: 'modal-backdrop',
+                role: 'dialog',
+                'aria-modal': 'true',
+                'aria-label': 'Group members',
+                onClick: (e) => { if (e.target === e.currentTarget) closeGroupMembersModal(); },
+              },
+              h(
+                'div',
+                { className: 'modal' },
+                h(
+                  'div',
+                  { className: 'modal-head' },
+                  h('h2', { text: activeConv.title }),
+                  h(
+                    'button',
+                    { type: 'button', className: 'icon-btn', 'aria-label': 'Close group members', onClick: closeGroupMembersModal },
+                    iconEl('close'),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'modal-body' },
+                  h(
+                    'div',
+                    { className: 'group-meta-row', style: 'margin-top:0;' },
+                    h('span', {
+                      className: 'tabular',
+                      text: `${sortedMembers.length} / ${MAX_GROUP_MEMBERS} members · ${allAdmins.length} ${allAdmins.length === 1 ? 'admin' : 'admins'}`,
+                    }),
+                    isGroupAdmin(activeConv)
+                      ? h('button', {
+                          type: 'button',
+                          className: 'link-btn',
+                          text: 'Manage group',
+                          onClick: () => {
+                            closeGroupMembersModal();
+                            openGroupSettingsModal(activeConv);
+                          },
+                        })
+                      : null,
+                  ),
+                  sortedMembers.length > 5
+                    ? h(
+                        'div',
+                        { className: 'search-wrap', style: 'margin-top:12px;' },
+                        h('span', { className: 'search-icon' }, iconEl('search')),
+                        h('input', {
+                          id: 'group-members-filter-input',
+                          type: 'text',
+                          className: 'input',
+                          style: 'padding-left:36px;',
+                          placeholder: 'Filter members...',
+                          spellcheck: 'false',
+                          value: state.groupMembersFilter,
+                          onInput: (e) => {
+                            state.groupMembersFilter = e.target.value;
+                            const listEl = document.getElementById('clean-members-list-box');
+                            if (listEl) {
+                              listEl.textContent = '';
+                              const q2 = state.groupMembersFilter.trim().toLowerCase();
+                              const nextList = q2
+                                ? sortedMembers.filter((m) => normalizeUsername(m.username).includes(q2))
+                                : sortedMembers;
+                              if (nextList.length === 0) {
+                                listEl.appendChild(
+                                  h('div', { className: 'empty-mini', style: 'padding:28px 12px;' }, h('p', { text: 'No matching members' })),
+                                );
+                              } else {
+                                for (const item of nextList) listEl.appendChild(buildMemberRow(item));
+                              }
+                            }
+                          },
+                        }),
+                      )
+                    : null,
+                  h(
+                    'div',
+                    { id: 'clean-members-list-box', className: 'clean-member-list' },
+                    ...(filteredMembers.length === 0
+                      ? [h('div', { className: 'empty-mini', style: 'padding:28px 12px;' }, h('p', { text: 'No matching members' }))]
+                      : filteredMembers.map(buildMemberRow)),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
         if (
           state.groupSettingsOpen &&
           activeConv &&
           activeConv.id === state.groupSettingsConvId &&
           isGroupAdmin(activeConv)
         ) {
-          const adminName = normalizeUsername(activeConv.createdBy);
           const count = state.groupSettingsMembers.length;
           const isFull = count >= MAX_GROUP_MEMBERS;
+          const adminSet = new Set(state.groupSettingsAdmins.map(normalizeUsername));
+          const adminCount = state.groupSettingsMembers.filter((m) =>
+            adminSet.has(normalizeUsername(m.username)),
+          ).length;
           const proposedHasGoogle = state.groupSettingsMembers.some((m) => isGoogleAccount(m));
+          const meName = normalizeUsername(state.user.username);
+          const selfStillInMembers = state.groupSettingsMembers.some(
+            (m) => normalizeUsername(m.username) === meName,
+          );
+          const selfStillAdmin = selfStillInMembers && adminSet.has(meName);
 
           const handleSaveGroupSettings = async () => {
             if (state.groupSettingsSaving) return;
@@ -6087,6 +6430,14 @@
               render();
               return;
             }
+            const nextAdmins = state.groupSettingsMembers
+              .map((m) => normalizeUsername(m.username))
+              .filter((u) => adminSet.has(u));
+            if (nextAdmins.length < 1) {
+              state.groupSettingsError = 'Group chats must keep at least 1 admin.';
+              render();
+              return;
+            }
             state.groupSettingsSaving = true;
             state.groupSettingsError = '';
             render();
@@ -6096,11 +6447,13 @@
                 state.user.username,
                 trimmedName,
                 state.groupSettingsMembers.map((m) => m.username),
+                nextAdmins,
               );
               activeConv.name = updated.name;
               activeConv.title = updated.name;
               activeConv.members = updated.members;
               activeConv.peersMap = updated.peersMap;
+              activeConv.admins = updated.admins;
               state.safetyNumber = await computeGroupSafetyNumber(
                 updated.members.map((m) => m.keyFingerprint),
               );
@@ -6178,7 +6531,8 @@
                           saveBtn.disabled =
                             state.groupSettingsSaving ||
                             !state.groupSettingsName.trim() ||
-                            state.groupSettingsMembers.length < 2;
+                            state.groupSettingsMembers.length < 2 ||
+                            adminCount < 1;
                         }
                       },
                     }),
@@ -6189,62 +6543,103 @@
                     h(
                       'div',
                       { className: 'group-meta-row', style: 'margin-top:0;' },
-                      h('span', { style: 'font-size:13px;font-weight:600;color:var(--ink);', text: 'Group members' }),
+                      h('span', { style: 'font-size:13px;font-weight:600;color:var(--ink);', text: 'Members & admin roles' }),
                       h('span', {
                         className: `group-count tabular ${isFull ? 'full' : ''}`,
-                        text: isFull
-                          ? `${count} / ${MAX_GROUP_MEMBERS} (max reached)`
-                          : `${count} / ${MAX_GROUP_MEMBERS}`,
+                        text: `${count} / ${MAX_GROUP_MEMBERS} · ${adminCount} ${adminCount === 1 ? 'admin' : 'admins'}`,
                       }),
                     ),
                     h(
                       'div',
                       { className: 'group-settings-list' },
                       ...state.groupSettingsMembers.map((m) => {
-                        const isCreator = normalizeUsername(m.username) === adminName;
+                        const mName = normalizeUsername(m.username);
+                        const isMemberAdmin = adminSet.has(mName);
+                        const isLastAdmin = isMemberAdmin && adminCount <= 1;
                         const memberIsGoogle = isGoogleAccount(m);
+                        const isSelf = mName === meName;
+                        const cannotRemove = count <= 2 || isLastAdmin;
                         return h(
                           'div',
                           { className: 'group-settings-row' },
                           h(
                             'div',
-                            { className: 'group-member-id', style: 'flex:1;min-width:0;' },
+                            { className: 'clean-member-main' },
                             createAvatar(m.username, 'sm'),
                             h(
                               'div',
-                              { className: 'name-with-badge' },
-                              h('span', {
-                                className: 'conv-name',
-                                style: 'font-size:13px;',
-                                text:
-                                  normalizeUsername(m.username) === normalizeUsername(state.user.username)
-                                    ? `${formatHandle(m.username)} (you)`
-                                    : formatHandle(m.username),
-                              }),
-                              isCreator ? adminBadgeEl() : null,
-                              memberIsGoogle ? googleBadgeEl() : null,
+                              { className: 'clean-member-text' },
+                              h(
+                                'div',
+                                { className: 'clean-member-name-row' },
+                                h('span', { className: 'clean-member-name', text: formatHandle(m.username) }),
+                                isSelf ? h('span', { className: 'clean-member-you', text: '(you)' }) : null,
+                                isMemberAdmin ? adminBadgeEl() : null,
+                                memberIsGoogle ? googleBadgeEl() : null,
+                              ),
                             ),
                           ),
-                          isCreator
-                            ? null
-                            : h('button', {
-                                type: 'button',
-                                className: 'btn-remove-sm',
-                                disabled: state.groupSettingsSaving || count <= 2,
-                                title: count <= 2 ? 'Group chats need at least 2 members' : `Remove ${formatHandle(m.username)}`,
-                                text: 'Remove',
-                                onClick: () => {
-                                  state.groupSettingsMembers = state.groupSettingsMembers.filter(
-                                    (x) => normalizeUsername(x.username) !== normalizeUsername(m.username),
+                          h(
+                            'div',
+                            { className: 'clean-member-right' },
+                            h('button', {
+                              type: 'button',
+                              className: `btn-role-sm ${isMemberAdmin ? 'active' : ''}`,
+                              disabled: state.groupSettingsSaving || isLastAdmin,
+                              title: isLastAdmin
+                                ? 'Group chats must keep at least 1 admin'
+                                : isMemberAdmin
+                                  ? `Remove admin role from ${formatHandle(m.username)}`
+                                  : `Assign admin role to ${formatHandle(m.username)}`,
+                              text: isMemberAdmin ? 'Remove admin' : 'Make admin',
+                              onClick: () => {
+                                if (isMemberAdmin) {
+                                  if (adminCount <= 1) return;
+                                  state.groupSettingsAdmins = state.groupSettingsAdmins.filter(
+                                    (x) => normalizeUsername(x) !== mName,
                                   );
-                                  state.groupSettingsError = '';
-                                  render();
-                                },
-                              }),
+                                } else if (!adminSet.has(mName)) {
+                                  state.groupSettingsAdmins = [...state.groupSettingsAdmins, mName];
+                                }
+                                state.groupSettingsError = '';
+                                render();
+                              },
+                            }),
+                            h('button', {
+                              type: 'button',
+                              className: 'btn-remove-sm',
+                              disabled: state.groupSettingsSaving || cannotRemove,
+                              title: isLastAdmin
+                                ? 'Assign another admin before removing this member'
+                                : count <= 2
+                                  ? 'Group chats need at least 2 members'
+                                  : `Remove ${formatHandle(m.username)}`,
+                              text: 'Remove',
+                              onClick: () => {
+                                if (cannotRemove) return;
+                                state.groupSettingsMembers = state.groupSettingsMembers.filter(
+                                  (x) => normalizeUsername(x.username) !== mName,
+                                );
+                                state.groupSettingsAdmins = state.groupSettingsAdmins.filter(
+                                  (x) => normalizeUsername(x) !== mName,
+                                );
+                                state.groupSettingsError = '';
+                                render();
+                              },
+                            }),
+                          ),
                         );
                       }),
                     ),
                   ),
+                  !selfStillAdmin
+                    ? h('p', {
+                        className: 'settings-cooldown',
+                        text: selfStillInMembers
+                          ? 'Notice: you are removing your own admin role. Another admin will need to re-assign it if you want it back.'
+                          : 'Notice: you are removing yourself from this group. Once saved, you will leave the group.',
+                      })
+                    : null,
                   h(
                     'div',
                     { className: 'settings-section' },
@@ -6295,7 +6690,8 @@
                         disabled:
                           state.groupSettingsSaving ||
                           !state.groupSettingsName.trim() ||
-                          state.groupSettingsMembers.length < 2,
+                          state.groupSettingsMembers.length < 2 ||
+                          adminCount < 1,
                         onClick: handleSaveGroupSettings,
                       },
                       state.groupSettingsSaving ? iconEl('spinner') : iconEl('check'),
@@ -6665,6 +7061,8 @@
             render();
           } else if (state.groupSettingsOpen && !state.groupSettingsSaving) {
             closeGroupSettingsModal();
+          } else if (state.groupMembersOpen) {
+            closeGroupMembersModal();
           } else if (state.settingsOpen) {
             closeSettingsModal();
           } else if (state.newChatOpen) {

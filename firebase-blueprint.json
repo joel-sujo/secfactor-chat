@@ -111,7 +111,11 @@
           "minLength": 3,
           "maxLength": 100,
           "pattern": "^([a-z0-9][a-z0-9_.-]{2,23}|[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,})$",
-          "description": "Username or email of the group creator and admin."
+          "description": "Username or email of the group creator (initial admin)."
+        },
+        "admins": {
+          "type": "array",
+          "description": "Sorted array of 1 to 30 lowercase usernames or emails holding the group admin role (all must belong to participants)."
         },
         "participants": {
           "type": "array",
