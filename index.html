@@ -834,6 +834,39 @@
         border: 1px solid rgba(123, 212, 191, 0.38);
         white-space: nowrap; flex-shrink: 0; line-height: 1.45;
       }
+      .tfa-qr-box {
+        background: #ffffff; border-radius: 12px; padding: 16px; display: inline-flex;
+        align-items: center; justify-content: center; cursor: pointer; position: relative;
+        box-shadow: 0 4px 16px rgba(0,0,0,0.25); border: 2px solid var(--line);
+        transition: transform 150ms ease, border-color 150ms ease;
+      }
+      .tfa-qr-box:hover { transform: scale(1.02); border-color: var(--dark-accent); }
+      .tfa-qr-box svg { display: block; width: 140px; height: 140px; }
+      .tfa-qr-overlay-hint {
+        position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+        background: rgba(0,0,0,0.8); color: #fff; font-size: 10px; font-weight: 600;
+        padding: 3px 8px; border-radius: 4px; pointer-events: none; opacity: 0; transition: opacity 150ms ease;
+        white-space: nowrap;
+      }
+      .tfa-qr-box:hover .tfa-qr-overlay-hint { opacity: 1; }
+
+      .tfa-fullscreen-backdrop {
+        position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.85);
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        padding: 24px; animation: fadeIn 150ms ease-out;
+      }
+      .tfa-fullscreen-content {
+        background: #ffffff; border-radius: 20px; padding: 32px; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; max-width: min(90vw, 440px); width: 100%;
+        box-shadow: 0 30px 80px rgba(0,0,0,0.7); position: relative;
+      }
+      .tfa-fullscreen-content svg { width: min(72vw, 320px); height: min(72vw, 320px); display: block; }
+      .tfa-fullscreen-close {
+        position: absolute; top: 16px; right: 16px; background: rgba(0,0,0,0.06); border: none;
+        width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+        color: #111; cursor: pointer; transition: background 150ms ease;
+      }
+      .tfa-fullscreen-close:hover { background: rgba(0,0,0,0.12); }
       .modal.modal-admin {
         max-width: 540px; max-height: min(88dvh, 720px);
         display: flex; flex-direction: column; overflow: hidden;
@@ -1279,6 +1312,7 @@
         clock: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
         moreVert: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.75"/><circle cx="12" cy="12" r="1.75"/><circle cx="12" cy="19" r="1.75"/></svg>',
         refresh: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>',
+        expand: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>',
       };
 
       function iconEl(name, color) {
@@ -1299,6 +1333,7 @@
             if (v === null || v === undefined || v === false) continue;
             if (k === 'className') node.className = v;
             else if (k === 'text') node.textContent = v;
+            else if (k === 'html') node.innerHTML = v;
             else if (k.startsWith('on') && typeof v === 'function') {
               node.addEventListener(k.slice(2).toLowerCase(), v);
             } else if (v === true) {
@@ -1679,6 +1714,119 @@
           return data;
         } catch (err) {
           handleFirestoreError(err, OperationType.GET, path);
+        }
+      }
+
+      const BASE32_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+      function base32Decode(base32) {
+        const cleaned = base32.replace(/=+$/, '').toUpperCase();
+        let bits = 0;
+        let value = 0;
+        let index = 0;
+        const output = new Uint8Array(Math.floor((cleaned.length * 5) / 8));
+        for (let i = 0; i < cleaned.length; i++) {
+          const val = BASE32_CHARS.indexOf(cleaned[i]);
+          if (val === -1) continue;
+          value = (value << 5) | val;
+          bits += 5;
+          if (bits >= 8) {
+            output[index++] = (value >>> (bits - 8)) & 255;
+            bits -= 8;
+          }
+        }
+        return output.slice(0, index);
+      }
+
+      function base32Encode(buffer) {
+        const bytes = new Uint8Array(buffer);
+        let bits = 0;
+        let value = 0;
+        let output = '';
+        for (let i = 0; i < bytes.length; i++) {
+          value = (value << 8) | bytes[i];
+          bits += 8;
+          while (bits >= 5) {
+            output += BASE32_CHARS[(value >>> (bits - 5)) & 31];
+            bits -= 5;
+          }
+        }
+        if (bits > 0) {
+          output += BASE32_CHARS[(value << (5 - bits)) & 31];
+        }
+        return output;
+      }
+
+      function generateTotpSecret() {
+        const rand = new Uint8Array(20);
+        crypto.getRandomValues(rand);
+        return base32Encode(rand);
+      }
+
+      function formatTotpSecret(secret) {
+        if (!secret) return '';
+        return secret.match(/.{1,4}/g).join(' ');
+      }
+
+      async function computeTotp(secret, timeMs = Date.now()) {
+        try {
+          const keyBytes = base32Decode(secret);
+          const epoch = Math.floor(timeMs / 1000);
+          const timeStep = 30;
+          const counter = Math.floor(epoch / timeStep);
+          
+          const buffer = new ArrayBuffer(8);
+          const view = new DataView(buffer);
+          view.setUint32(4, counter, false);
+          
+          const cryptoKey = await crypto.subtle.importKey(
+            'raw',
+            keyBytes,
+            { name: 'HMAC', hash: { name: 'SHA-1' } },
+            false,
+            ['sign']
+          );
+          
+          const signature = await crypto.subtle.sign('HMAC', cryptoKey, buffer);
+          const hmac = new Uint8Array(signature);
+          
+          const offset = hmac[hmac.length - 1] & 15;
+          const binary =
+            ((hmac[offset] & 127) << 24) |
+            ((hmac[offset + 1] & 255) << 16) |
+            ((hmac[offset + 2] & 255) << 8) |
+            (hmac[offset + 3] & 255);
+            
+          const otp = binary % 1_000_000;
+          return String(otp).padStart(6, '0');
+        } catch {
+          return null;
+        }
+      }
+
+      async function verifyTotp(secret, code, windowSteps = 1) {
+        if (!secret || !code || code.trim().length !== 6) return false;
+        const cleanCode = code.trim();
+        const now = Date.now();
+        const stepMs = 30000;
+        for (let i = -windowSteps; i <= windowSteps; i++) {
+          const computed = await computeTotp(secret, now + (i * stepMs));
+          if (computed && computed === cleanCode) return true;
+        }
+        return false;
+      }
+
+      function buildOtpAuthUri(username, secret) {
+        const label = encodeURIComponent(`secfactor-chat:${username}`);
+        const issuer = encodeURIComponent('secfactor-chat');
+        return `otpauth://totp/${label}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
+      }
+
+      function generateQrSvgString(uri) {
+        try {
+          return QRCode.toString(uri, { type: 'svg', margin: 2, color: { dark: '#0a1017', light: '#ffffffff' } });
+        } catch {
+          return '';
         }
       }
 
@@ -2363,6 +2511,47 @@
             await firebaseSignOut(auth).catch(() => {});
           }
         },
+
+        async getTwoFactor(username) {
+          const u = normalizeUsername(username);
+          const database = await ensureDb();
+          const path = `two_factor/${u}`;
+          try {
+            const snap = await getDoc(doc(database, 'two_factor', u));
+            if (!snap.exists()) return null;
+            return snap.data();
+          } catch (err) {
+            handleFirestoreError(err, OperationType.GET, path);
+          }
+        },
+
+        async setTwoFactor(username, secret, enabled) {
+          const u = normalizeUsername(username);
+          const database = await ensureDb();
+          const path = `two_factor/${u}`;
+          try {
+            await setDoc(doc(database, 'two_factor', u), {
+              username: u,
+              enabled: Boolean(enabled),
+              secret,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            }, { merge: true });
+          } catch (err) {
+            handleFirestoreError(err, OperationType.UPDATE, path);
+          }
+        },
+
+        async disableTwoFactor(username) {
+          const u = normalizeUsername(username);
+          const database = await ensureDb();
+          const path = `two_factor/${u}`;
+          try {
+            await deleteDoc(doc(database, 'two_factor', u));
+          } catch (err) {
+            handleFirestoreError(err, OperationType.DELETE, path);
+          }
+        },
       };
 
       // ---------- Single-Client Lease & Local Encrypted Vault (IndexedDB) ----------
@@ -2719,6 +2908,27 @@
         signingIn: false,
         googleSigningIn: false,
 
+        twoFactorPrompt: false,
+        twoFactorUsername: '',
+        twoFactorStoredUser: null,
+        twoFactorBundle: null,
+        twoFactorIsGoogle: false,
+        twoFactorCode: '',
+        twoFactorError: '',
+        twoFactorVerifying: false,
+
+        settingsTfaEnabled: false,
+        settingsTfaSetupOpen: false,
+        settingsTfaTempSecret: '',
+        settingsTfaVerifyCode: '',
+        settingsTfaError: '',
+        settingsTfaSuccess: '',
+        settingsTfaSaving: false,
+        settingsTfaCopied: false,
+        twoFactorQrFullScreen: false,
+        twoFactorQrFullScreenUri: '',
+        twoFactorQrFullScreenSecret: '',
+
         user: null,
         keyBundle: null,
         locked: false,
@@ -2930,6 +3140,13 @@
         state.deleteConfirmChecked = false;
         state.deletingAccount = false;
         state.deleteAccountError = '';
+        state.settingsTfaSetupOpen = false;
+        state.settingsTfaTempSecret = '';
+        state.settingsTfaVerifyCode = '';
+        state.settingsTfaError = '';
+        state.settingsTfaSuccess = '';
+        state.settingsTfaSaving = false;
+        state.settingsTfaCopied = false;
         render();
       }
 
@@ -2948,14 +3165,25 @@
         state.deleteConfirmChecked = false;
         state.deletingAccount = false;
         state.deleteAccountError = '';
+        state.settingsTfaSetupOpen = false;
+        state.settingsTfaTempSecret = '';
+        state.settingsTfaVerifyCode = '';
+        state.settingsTfaError = '';
+        state.settingsTfaSuccess = '';
+        state.settingsTfaSaving = false;
+        state.settingsTfaCopied = false;
         render();
         syncSettingsTimer();
         try {
-          const fresh = await getPeerPublicUser(state.user.username, true);
+          const [fresh, tfa] = await Promise.all([
+            getPeerPublicUser(state.user.username, true).catch(() => null),
+            fb.getTwoFactor(state.user.username).catch(() => null),
+          ]);
           if (fresh && state.user && fresh.username === state.user.username) {
             state.user = fresh;
             saveLockMarker(fresh, activeClientId, '');
           }
+          state.settingsTfaEnabled = Boolean(tfa && tfa.enabled);
         } catch {
           // keep current cached user metadata
         } finally {
@@ -4536,7 +4764,113 @@
 
         const card = h('section', { className: 'card' });
 
-        if (state.mode === 'register') {
+        if (state.twoFactorPrompt) {
+          card.appendChild(
+            h(
+              'form',
+              {
+                novalidate: true,
+                onSubmit: async (e) => {
+                  e.preventDefault();
+                  if (state.twoFactorVerifying) return;
+                  state.twoFactorError = '';
+                  state.twoFactorVerifying = true;
+                  render();
+                  try {
+                    const tfaRecord = await fb.getTwoFactor(state.twoFactorUsername);
+                    if (!tfaRecord || !tfaRecord.enabled || !tfaRecord.secret) {
+                      state.twoFactorError = '2FA configuration not found or disabled.';
+                      return;
+                    }
+                    const ok = await verifyTotp(tfaRecord.secret, state.twoFactorCode);
+                    if (!ok) {
+                      state.twoFactorError = 'Invalid 6-digit code. Please try again.';
+                      return;
+                    }
+                    const myClientId = createClientMsgId();
+                    await fb.acquireSessionLock(state.twoFactorUsername, myClientId);
+                    activeClientId = myClientId;
+                    lastPingSuccessAt = Date.now();
+                    lastPingFailedAt = 0;
+                    saveLockMarker(state.twoFactorStoredUser, myClientId, '');
+                    state.locked = false;
+                    state.lockedUser = null;
+                    state.lockReason = '';
+                    state.twoFactorPrompt = false;
+                    state.user = state.twoFactorStoredUser;
+                    state.keyBundle = state.twoFactorBundle;
+                    state.loadingConversations = true;
+                    render();
+                    startSessionMonitor(state.twoFactorUsername, myClientId);
+                    subscribeConversations();
+                  } catch (err) {
+                    if (err && err.code === 'SESSION_ACTIVE') {
+                      state.twoFactorError = err.message;
+                    } else {
+                      state.twoFactorError = 'Verification failed. Please try again.';
+                    }
+                  } finally {
+                    state.twoFactorVerifying = false;
+                    render();
+                  }
+                },
+              },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'link-btn back-link',
+                  onClick: () => {
+                    state.twoFactorPrompt = false;
+                    state.twoFactorCode = '';
+                    state.twoFactorError = '';
+                    render();
+                  },
+                },
+                iconEl('back'),
+                h('span', { text: 'Back to sign in' }),
+              ),
+              h('h2', { className: 'card-title', text: 'Two-Factor Authentication' }),
+              h('p', { className: 'card-desc', text: `Enter the 6-digit TOTP code from your authenticator app for @${state.twoFactorUsername}.` }),
+              h(
+                'div',
+                { className: 'field', style: 'margin-top:20px;' },
+                h('label', { className: 'label', for: 'tfa-code-input', text: '6-digit verification code' }),
+                h('input', {
+                  id: 'tfa-code-input',
+                  type: 'text',
+                  inputmode: 'numeric',
+                  pattern: '[0-9]*',
+                  maxlength: '6',
+                  className: 'input mono tabular',
+                  style: 'font-size:20px;letter-spacing:0.25em;text-align:center;',
+                  placeholder: '123456',
+                  autocomplete: 'one-time-code',
+                  value: state.twoFactorCode,
+                  onInput: (e) => { state.twoFactorCode = e.target.value.replace(/\D/g, '').slice(0, 6); },
+                }),
+              ),
+              state.twoFactorError
+                ? h('div', { className: 'alert alert-err', role: 'alert' }, iconEl('alert'), h('span', { text: state.twoFactorError }))
+                : null,
+              h(
+                'button',
+                {
+                  type: 'submit',
+                  className: 'btn btn-primary btn-full',
+                  style: 'margin-top:24px;',
+                  disabled: state.twoFactorVerifying || state.twoFactorCode.length !== 6,
+                },
+                iconEl(state.twoFactorVerifying ? 'spinner' : 'shield'),
+                h('span', { text: state.twoFactorVerifying ? 'Verifying 6-digit code...' : 'Verify & sign in' }),
+              ),
+            ),
+          );
+          setTimeout(() => {
+            const el = document.getElementById('tfa-code-input');
+            if (el) el.focus();
+          }, 0);
+        } else if (state.mode === 'register') {
           if (state.regStep === 'username') {
             const u = normalizeUsername(state.regUsername);
             const isReady =
@@ -4641,6 +4975,19 @@
                       try {
                         await awaitPendingSignOut();
                         const { user: gStored, bundle } = await fb.signInWithGoogle();
+                        const tfaRecord = await fb.getTwoFactor(gStored.username);
+                        if (tfaRecord && tfaRecord.enabled) {
+                          state.twoFactorPrompt = true;
+                          state.twoFactorUsername = gStored.username;
+                          state.twoFactorStoredUser = gStored;
+                          state.twoFactorBundle = bundle;
+                          state.twoFactorIsGoogle = true;
+                          state.twoFactorCode = '';
+                          state.twoFactorError = '';
+                          state.googleSigningIn = false;
+                          render();
+                          return;
+                        }
                         const myClientId = createClientMsgId();
                         await fb.acquireSessionLock(gStored.username, myClientId);
                         activeClientId = myClientId;
@@ -4994,6 +5341,21 @@
                       state.signinError = 'Private key validation failed. Make sure the username and key file match.';
                       return;
                     }
+                    const tfaRecord = await fb.getTwoFactor(u);
+                    if (tfaRecord && tfaRecord.enabled) {
+                      state.twoFactorPrompt = true;
+                      state.twoFactorUsername = u;
+                      state.twoFactorStoredUser = storedUser;
+                      state.twoFactorBundle = bundle;
+                      state.twoFactorIsGoogle = false;
+                      state.twoFactorCode = '';
+                      state.twoFactorError = '';
+                      state.signinKey = '';
+                      state.uploadedFileName = '';
+                      state.signingIn = false;
+                      render();
+                      return;
+                    }
                     const myClientId = createClientMsgId();
                     await fb.acquireSessionLock(u, myClientId);
                     activeClientId = myClientId;
@@ -5110,6 +5472,19 @@
                     try {
                       await awaitPendingSignOut();
                       const { user: gStored, bundle } = await fb.signInWithGoogle();
+                      const tfaRecord = await fb.getTwoFactor(gStored.username);
+                      if (tfaRecord && tfaRecord.enabled) {
+                        state.twoFactorPrompt = true;
+                        state.twoFactorUsername = gStored.username;
+                        state.twoFactorStoredUser = gStored;
+                        state.twoFactorBundle = bundle;
+                        state.twoFactorIsGoogle = true;
+                        state.twoFactorCode = '';
+                        state.twoFactorError = '';
+                        state.googleSigningIn = false;
+                        render();
+                        return;
+                      }
                       const myClientId = createClientMsgId();
                       await fb.acquireSessionLock(gStored.username, myClientId);
                       activeClientId = myClientId;
@@ -6690,6 +7065,219 @@
                   ),
                   h(
                     'div',
+                    { className: 'settings-section' },
+                    h('p', { style: 'margin:0;font-size:14px;font-weight:600;color:var(--ink);', text: 'Two-Factor Authentication (2FA)' }),
+                    h('p', {
+                      className: 'card-desc',
+                      style: 'font-size:12px;margin-top:4px;',
+                      text: 'Protect your initial sign-in with a time-based one-time password (TOTP) authenticator app (Google Authenticator, Authy, 1Password, etc.).',
+                    }),
+                    state.settingsTfaEnabled
+                      ? h(
+                          'div',
+                          { style: 'margin-top:12px;' },
+                          h(
+                            'div',
+                            { className: 'settings-ready' },
+                            iconEl('checkCircle'),
+                            h('span', { text: '2FA is currently ENABLED for this account.' }),
+                          ),
+                          h(
+                            'div',
+                            { style: 'display:flex;gap:8px;margin-top:12px;' },
+                            h(
+                              'button',
+                              {
+                                type: 'button',
+                                className: 'btn btn-secondary',
+                                style: 'flex:1;',
+                                onClick: async () => {
+                                  try {
+                                    const tfa = await fb.getTwoFactor(state.user.username);
+                                    if (tfa && tfa.secret) {
+                                      state.twoFactorQrFullScreen = true;
+                                      state.twoFactorQrFullScreenUri = buildOtpAuthUri(state.user.username, tfa.secret);
+                                      state.twoFactorQrFullScreenSecret = tfa.secret;
+                                      render();
+                                    }
+                                  } catch {
+                                    state.settingsTfaError = 'Could not load 2FA configuration.';
+                                    render();
+                                  }
+                                },
+                              },
+                              iconEl('expand'),
+                              h('span', { text: 'View QR code' }),
+                            ),
+                            h(
+                              'button',
+                              {
+                                type: 'button',
+                                className: 'btn',
+                                style: 'flex:1;background:rgba(239,68,68,0.15);color:#f87171;border:1px solid rgba(239,68,68,0.3);',
+                                disabled: state.settingsTfaSaving,
+                                onClick: async () => {
+                                  if (!confirm('Are you sure you want to disable Two-Factor Authentication?')) return;
+                                  state.settingsTfaSaving = true;
+                                  state.settingsTfaError = '';
+                                  state.settingsTfaSuccess = '';
+                                  render();
+                                  try {
+                                    await fb.disableTwoFactor(state.user.username);
+                                    state.settingsTfaEnabled = false;
+                                    state.settingsTfaSuccess = 'Two-factor authentication has been disabled.';
+                                  } catch (err) {
+                                    state.settingsTfaError = (err && err.message) || 'Could not disable 2FA.';
+                                  } finally {
+                                    state.settingsTfaSaving = false;
+                                    render();
+                                  }
+                                },
+                              },
+                              h('span', { text: state.settingsTfaSaving ? 'Disabling...' : 'Disable 2FA' }),
+                            ),
+                          ),
+                        )
+                      : !state.settingsTfaSetupOpen
+                        ? h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'btn btn-primary',
+                              style: 'width:100%;margin-top:12px;',
+                              onClick: () => {
+                                const secret = generateTotpSecret();
+                                state.settingsTfaTempSecret = secret;
+                                state.settingsTfaSetupOpen = true;
+                                state.settingsTfaVerifyCode = '';
+                                state.settingsTfaError = '';
+                                state.settingsTfaSuccess = '';
+                                render();
+                              },
+                            },
+                            iconEl('shield'),
+                            h('span', { text: 'Set up Two-Factor Authentication' }),
+                          )
+                        : h(
+                            'div',
+                            { style: 'margin-top:14px;' },
+                            h('p', { style: 'margin:0 0 8px;font-size:12px;font-weight:600;color:var(--ink);', text: '1. Scan QR code or enter secret key' }),
+                            h(
+                              'div',
+                              { style: 'display:flex;flex-direction:column;align-items:center;background:#fff;padding:16px;border-radius:12px;border:1px solid var(--line);' },
+                              h(
+                                'div',
+                                {
+                                  className: 'tfa-qr-box',
+                                  onClick: () => {
+                                    state.twoFactorQrFullScreen = true;
+                                    state.twoFactorQrFullScreenUri = buildOtpAuthUri(state.user.username, state.settingsTfaTempSecret);
+                                    state.twoFactorQrFullScreenSecret = state.settingsTfaTempSecret;
+                                    render();
+                                  },
+                                },
+                                h('div', { html: generateQrSvgString(buildOtpAuthUri(state.user.username, state.settingsTfaTempSecret)) }),
+                                h('div', { className: 'tfa-qr-overlay-hint', text: 'Click to expand' }),
+                              ),
+                              h('p', { className: 'mono tabular', style: 'margin:12px 0 0;font-size:12px;color:#111;text-align:center;word-break:break-all;', text: formatTotpSecret(state.settingsTfaTempSecret) }),
+                              h('button', {
+                                type: 'button',
+                                className: 'link-btn',
+                                style: 'margin-top:6px;font-size:12px;',
+                                text: state.settingsTfaCopied ? 'Secret key copied!' : 'Copy secret key',
+                                onClick: async () => {
+                                  try {
+                                    await navigator.clipboard.writeText(state.settingsTfaTempSecret);
+                                    state.settingsTfaCopied = true;
+                                    render();
+                                    setTimeout(() => { state.settingsTfaCopied = false; render(); }, 1600);
+                                  } catch {
+                                    // ignore
+                                  }
+                                },
+                              }),
+                            ),
+                            h('p', { style: 'margin:16px 0 8px;font-size:12px;font-weight:600;color:var(--ink);', text: '2. Enter 6-digit code to verify & enable' }),
+                            h('input', {
+                              type: 'text',
+                              inputmode: 'numeric',
+                              pattern: '[0-9]*',
+                              maxlength: '6',
+                              className: 'input mono tabular',
+                              style: 'font-size:18px;letter-spacing:0.2em;text-align:center;',
+                              placeholder: '123456',
+                              value: state.settingsTfaVerifyCode,
+                              onInput: (e) => { state.settingsTfaVerifyCode = e.target.value.replace(/\D/g, '').slice(0, 6); render(); },
+                            }),
+                            state.settingsTfaError
+                              ? h('div', { className: 'alert alert-err', role: 'alert', style: 'margin-top:10px;' }, iconEl('alert'), h('span', { text: state.settingsTfaError }))
+                              : null,
+                            h(
+                              'div',
+                              { style: 'display:flex;gap:8px;margin-top:14px;' },
+                              h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  className: 'btn btn-secondary',
+                                  style: 'flex:1;',
+                                  disabled: state.settingsTfaSaving,
+                                  onClick: () => {
+                                    state.settingsTfaSetupOpen = false;
+                                    state.settingsTfaTempSecret = '';
+                                    state.settingsTfaVerifyCode = '';
+                                    state.settingsTfaError = '';
+                                    render();
+                                  },
+                                },
+                                h('span', { text: 'Cancel' }),
+                              ),
+                              h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  className: 'btn btn-primary',
+                                  style: 'flex:2;',
+                                  disabled: state.settingsTfaSaving || state.settingsTfaVerifyCode.length !== 6,
+                                  onClick: async () => {
+                                    state.settingsTfaSaving = true;
+                                    state.settingsTfaError = '';
+                                    state.settingsTfaSuccess = '';
+                                    render();
+                                    try {
+                                      const ok = await verifyTotp(state.settingsTfaTempSecret, state.settingsTfaVerifyCode);
+                                      if (!ok) {
+                                        state.settingsTfaError = 'Invalid 6-digit code. Make sure your authenticator app is synced and try again.';
+                                        return;
+                                      }
+                                      await fb.setTwoFactor(state.user.username, state.settingsTfaTempSecret, true);
+                                      state.settingsTfaEnabled = true;
+                                      state.settingsTfaSetupOpen = false;
+                                      state.settingsTfaTempSecret = '';
+                                      state.settingsTfaVerifyCode = '';
+                                      state.settingsTfaSuccess = 'Two-factor authentication successfully enabled.';
+                                    } catch (err) {
+                                      state.settingsTfaError = (err && err.message) || 'Could not enable 2FA in Firebase.';
+                                    } finally {
+                                      state.settingsTfaSaving = false;
+                                      render();
+                                    }
+                                  },
+                                },
+                                state.settingsTfaSaving ? iconEl('spinner') : iconEl('shield'),
+                                h('span', { text: state.settingsTfaSaving ? 'Enabling...' : 'Verify & Enable 2FA' }),
+                              ),
+                            ),
+                          ),
+                    state.settingsTfaSuccess
+                      ? h('div', { className: 'alert alert-ok', style: 'margin-top:12px;' }, iconEl('checkCircle'), h('span', { text: state.settingsTfaSuccess }))
+                      : null,
+                    state.settingsTfaError && !state.settingsTfaSetupOpen
+                      ? h('div', { className: 'alert alert-err', role: 'alert', style: 'margin-top:12px;' }, iconEl('alert'), h('span', { text: state.settingsTfaError }))
+                      : null,
+                  ),
+                  h(
+                    'div',
                     { className: 'danger-zone' },
                     h('p', { style: 'margin:0;font-size:14px;font-weight:600;color:#fca5a5;', text: 'Delete account' }),
                     h('p', {
@@ -8055,6 +8643,44 @@
               ? renderWorkspace()
               : renderAuth(),
         );
+        if (state.twoFactorQrFullScreen) {
+          root.appendChild(
+            h(
+              'div',
+              {
+                className: 'tfa-fullscreen-backdrop',
+                onClick: (e) => { if (e.target === e.currentTarget) { state.twoFactorQrFullScreen = false; render(); } },
+              },
+              h(
+                'div',
+                { className: 'tfa-fullscreen-content' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'tfa-fullscreen-close',
+                    'aria-label': 'Close full screen',
+                    onClick: () => { state.twoFactorQrFullScreen = false; render(); },
+                  },
+                  iconEl('close'),
+                ),
+                h('h3', { style: 'margin:0 0 16px;font-size:16px;font-weight:600;color:#111;', text: 'Scan Authenticator QR Code' }),
+                h('div', { html: generateQrSvgString(state.twoFactorQrFullScreenUri) }),
+                h('p', { className: 'mono tabular', style: 'margin:16px 0 0;font-size:12px;color:#555;', text: formatTotpSecret(state.twoFactorQrFullScreenSecret) }),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'btn btn-dark',
+                    style: 'margin-top:20px;width:100%;',
+                    onClick: () => { state.twoFactorQrFullScreen = false; render(); },
+                  },
+                  h('span', { text: 'Close full screen' }),
+                ),
+              ),
+            ),
+          );
+        }
         if (restoreId) {
           const next = document.getElementById(restoreId);
           if (next) {
@@ -8072,7 +8698,10 @@
 
       window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-          if (state.chatMenuOpen) {
+          if (state.twoFactorQrFullScreen) {
+            state.twoFactorQrFullScreen = false;
+            render();
+          } else if (state.chatMenuOpen) {
             state.chatMenuOpen = false;
             render();
           } else if (state.msgDetailsId) {
