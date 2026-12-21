@@ -1007,27 +1007,46 @@
 
         async searchUsers(rawQuery, me) {
           const database = await ensureDb();
-          const qNorm = normalizeUsername(rawQuery);
+          const qNorm = normalizeUsername((rawQuery || '').replace(/^@+/, ''));
           const path = 'users';
           try {
-            const qRef = qNorm
-              ? query(
-                  collection(database, 'users'),
-                  where('username', '>=', qNorm),
-                  where('username', '<=', qNorm + '\uf8ff'),
-                  limit(20),
-                )
-              : query(collection(database, 'users'), orderBy('username'), limit(25));
-            const snap = await getDocs(qRef);
-            const users = [];
-            for (const docSnap of snap.docs) {
-              const data = docSnap.data();
-              if (data.username !== me) {
-                peerCache.set(data.username, data);
-                users.push(data);
+            const seen = new Map();
+            if (qNorm) {
+              const prefixQuery = query(
+                collection(database, 'users'),
+                where('username', '>=', qNorm),
+                where('username', '<=', qNorm + '\uf8ff'),
+                orderBy('username'),
+                limit(25),
+              );
+              const snap = await getDocs(prefixQuery);
+              for (const docSnap of snap.docs) {
+                const data = docSnap.data();
+                if (data.username && data.username !== me) {
+                  peerCache.set(data.username, data);
+                  seen.set(data.username, data);
+                }
+              }
+              if (USERNAME_REGEX.test(qNorm) && qNorm !== me && !seen.has(qNorm)) {
+                const exactSnap = await getDoc(doc(database, 'users', qNorm));
+                if (exactSnap.exists()) {
+                  const data = exactSnap.data();
+                  peerCache.set(data.username, data);
+                  seen.set(data.username, data);
+                }
+              }
+            } else {
+              const dirQuery = query(collection(database, 'users'), orderBy('username'), limit(25));
+              const snap = await getDocs(dirQuery);
+              for (const docSnap of snap.docs) {
+                const data = docSnap.data();
+                if (data.username && data.username !== me) {
+                  peerCache.set(data.username, data);
+                  seen.set(data.username, data);
+                }
               }
             }
-            return users;
+            return Array.from(seen.values()).sort((a, b) => a.username.localeCompare(b.username));
           } catch (err) {
             handleFirestoreError(err, OperationType.LIST, path);
           }
@@ -1136,6 +1155,7 @@
       let unsubMessages = null;
       let checkTimer = null;
       let searchTimer = null;
+      let searchSeq = 0;
 
       function formatMsgTime(iso) {
         const d = new Date(iso);
@@ -1432,17 +1452,24 @@
       function triggerUserSearch(q) {
         state.searchQuery = q;
         clearTimeout(searchTimer);
+        const mySeq = ++searchSeq;
         state.searchLoading = true;
         state.searchError = '';
         renderSearchResultsOnly();
         searchTimer = setTimeout(async () => {
           try {
-            state.searchResults = await fb.searchUsers(q, state.user.username);
-          } catch {
-            state.searchError = 'Could not search usernames right now.';
+            const results = await fb.searchUsers(q, state.user.username);
+            if (mySeq !== searchSeq) return;
+            state.searchResults = results;
+          } catch (err) {
+            if (mySeq !== searchSeq) return;
+            console.error('Username search failed:', err);
+            state.searchError = 'Could not search usernames in Firebase right now.';
           } finally {
-            state.searchLoading = false;
-            renderSearchResultsOnly();
+            if (mySeq === searchSeq) {
+              state.searchLoading = false;
+              renderSearchResultsOnly();
+            }
           }
         }, 180);
       }

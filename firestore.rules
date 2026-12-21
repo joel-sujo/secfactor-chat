@@ -108,7 +108,7 @@ service cloud.firestore {
     // Public cryptographic identities (zero PII, zero private keys, immutable once claimed).
     match /users/{username} {
       allow get: if isValidUsername(username);
-      allow list: if resource.data.username is string;
+      allow list: if request.query.limit <= 50;
       allow create: if isValidUserIdentity(username, incoming())
         && incoming().createdAt == request.time;
       allow update: if false;
@@ -118,7 +118,7 @@ service cloud.firestore {
     // 1:1 conversation metadata (participants must both exist as registered users).
     match /conversations/{convId} {
       allow get: if isValidConvId(convId);
-      allow list: if resource.data.participants is list && resource.data.participants.size() == 2;
+      allow list: if request.query.limit <= 50;
       allow create: if isValidConversation(convId, incoming())
         && incoming().createdAt == request.time
         && incoming().lastMessageAt == request.time
