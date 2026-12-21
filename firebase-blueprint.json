@@ -164,6 +164,38 @@
         "algorithm",
         "createdAt"
       ]
+    },
+    "ActiveSession": {
+      "title": "ActiveSession",
+      "description": "Single-client active browser lease record for an account (contains no private keys or PII).",
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9][a-z0-9_.-]{2,23}$",
+          "description": "Lowercase username holding the active browser lease."
+        },
+        "clientId": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 32,
+          "pattern": "^[0-9a-f]{32}$",
+          "description": "Random hex token identifying the single active browser client."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this client acquired the session lock."
+        },
+        "lastActiveAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the active client's most recent heartbeat."
+        }
+      },
+      "required": ["username", "clientId", "createdAt", "lastActiveAt"]
     }
   },
   "firestore": {
@@ -171,13 +203,17 @@
       "schema": { "$ref": "#/entities/UserPublicIdentity" },
       "description": "Public cryptographic identity records keyed by unique lowercase username."
     },
+    "/sessions/{username}": {
+      "schema": { "$ref": "#/entities/ActiveSession" },
+      "description": "Single-active-browser session lock per account with heartbeat lease."
+    },
     "/conversations/{convId}": {
       "schema": { "$ref": "#/entities/Conversation" },
       "description": "Metadata for 1:1 conversations between two registered users."
     },
     "/conversations/{convId}/messages/{msgId}": {
       "schema": { "$ref": "#/entities/EncryptedMessage" },
-      "description": "Append-only ciphertext-only encrypted messages for a conversation."
+      "description": "Ephemeral encrypted message relay deleted from Firestore once persisted locally encrypted by the recipient."
     }
   }
 }

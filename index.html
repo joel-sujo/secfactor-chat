@@ -528,6 +528,7 @@
       import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-app.js';
       import {
         collection,
+        deleteDoc,
         doc,
         getDoc,
         getDocFromServer,
@@ -537,8 +538,10 @@
         onSnapshot,
         orderBy,
         query,
+        runTransaction,
         serverTimestamp,
         setDoc,
+        updateDoc,
         where,
         writeBatch,
       } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-firestore.js';
@@ -1146,7 +1149,202 @@
             handleFirestoreError(err, OperationType.WRITE, msgPath);
           }
         },
+
+        async deleteDeliveredMessage(convId, msgId) {
+          const database = await ensureDb();
+          const msgPath = `conversations/${convId}/messages/${msgId}`;
+          try {
+            await deleteDoc(doc(database, 'conversations', convId, 'messages', msgId));
+          } catch (err) {
+            handleFirestoreError(err, OperationType.DELETE, msgPath);
+          }
+        },
+
+        async acquireSessionLock(rawUsername, clientId) {
+          const database = await ensureDb();
+          const u = normalizeUsername(rawUsername);
+          const sessionRef = doc(database, 'sessions', u);
+          const path = `sessions/${u}`;
+          try {
+            await runTransaction(database, async (tx) => {
+              const snap = await tx.get(sessionRef);
+              if (snap.exists()) {
+                const data = snap.data();
+                const lastMs =
+                  data.lastActiveAt && typeof data.lastActiveAt.toMillis === 'function'
+                    ? data.lastActiveAt.toMillis()
+                    : 0;
+                const ageMs = Date.now() - lastMs;
+                if (data.clientId && data.clientId !== clientId && ageMs < SESSION_LEASE_MS) {
+                  const err = new Error(
+                    'This account is already signed in on another browser or tab. Sign out there first (or wait about 90 seconds after closing it).',
+                  );
+                  err.code = 'SESSION_ACTIVE';
+                  throw err;
+                }
+                tx.update(sessionRef, {
+                  username: u,
+                  clientId,
+                  createdAt: serverTimestamp(),
+                  lastActiveAt: serverTimestamp(),
+                });
+              } else {
+                tx.set(sessionRef, {
+                  username: u,
+                  clientId,
+                  createdAt: serverTimestamp(),
+                  lastActiveAt: serverTimestamp(),
+                });
+              }
+            });
+          } catch (err) {
+            if (err && err.code === 'SESSION_ACTIVE') throw err;
+            handleFirestoreError(err, OperationType.WRITE, path);
+          }
+        },
+
+        async heartbeatSessionLock(rawUsername, clientId) {
+          const database = await ensureDb();
+          const u = normalizeUsername(rawUsername);
+          const sessionRef = doc(database, 'sessions', u);
+          try {
+            await runTransaction(database, async (tx) => {
+              const snap = await tx.get(sessionRef);
+              if (!snap.exists()) return;
+              if (snap.data().clientId !== clientId) return;
+              tx.update(sessionRef, { lastActiveAt: serverTimestamp() });
+            });
+          } catch (err) {
+            console.error('Session heartbeat failed:', err);
+          }
+        },
+
+        async releaseSessionLock(rawUsername, clientId) {
+          if (!db || !rawUsername || !clientId) return;
+          const u = normalizeUsername(rawUsername);
+          const sessionRef = doc(db, 'sessions', u);
+          try {
+            await runTransaction(db, async (tx) => {
+              const snap = await tx.get(sessionRef);
+              if (snap.exists() && snap.data().clientId === clientId) {
+                tx.delete(sessionRef);
+              }
+            });
+          } catch (err) {
+            console.error('Session release failed:', err);
+          }
+        },
       };
+
+      // ---------- Single-Client Lease & Local Encrypted Vault (IndexedDB) ----------
+      const SESSION_LEASE_MS = 90 * 1000;
+      const SESSION_HEARTBEAT_MS = 20 * 1000;
+      const VAULT_DB_NAME = 'keylock-local-vault-v1';
+      const VAULT_STORE = 'messages';
+      const memoryVaultFallback = new Map();
+      const deletingMsgIds = new Set();
+      let vaultDbPromise = null;
+
+      function openLocalVault() {
+        if (vaultDbPromise) return vaultDbPromise;
+        vaultDbPromise = new Promise((resolve) => {
+          if (typeof indexedDB === 'undefined') {
+            resolve(null);
+            return;
+          }
+          try {
+            const req = indexedDB.open(VAULT_DB_NAME, 1);
+            req.onupgradeneeded = () => {
+              const idb = req.result;
+              if (!idb.objectStoreNames.contains(VAULT_STORE)) {
+                const store = idb.createObjectStore(VAULT_STORE, { keyPath: 'vaultKey' });
+                store.createIndex('byOwnerConv', ['ownerUsername', 'conversationId'], { unique: false });
+              }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => resolve(null);
+          } catch {
+            resolve(null);
+          }
+        });
+        return vaultDbPromise;
+      }
+
+      function makeVaultKey(ownerUsername, conversationId, clientMsgId) {
+        return `${normalizeUsername(ownerUsername)}|${conversationId}|${clientMsgId}`;
+      }
+
+      async function vaultPutEncryptedMessage(ownerUsername, msg, storageState) {
+        const owner = normalizeUsername(ownerUsername);
+        const msgIdKey = msg.clientMsgId || msg.id;
+        const vaultKey = makeVaultKey(owner, msg.conversationId, msgIdKey);
+        const record = {
+          vaultKey,
+          ownerUsername: owner,
+          id: msg.id || msgIdKey,
+          conversationId: msg.conversationId,
+          clientMsgId: msgIdKey,
+          senderUsername: msg.senderUsername,
+          recipientUsername: msg.recipientUsername,
+          ciphertext: msg.ciphertext,
+          iv: msg.iv,
+          algorithm: msg.algorithm || ENCRYPTION_ALGORITHM,
+          createdAt: msg.createdAt || new Date().toISOString(),
+          storageState: storageState || 'local-encrypted',
+        };
+        const idb = await openLocalVault();
+        if (!idb) {
+          const inserted = !memoryVaultFallback.has(vaultKey);
+          const prev = memoryVaultFallback.get(vaultKey);
+          memoryVaultFallback.set(vaultKey, prev && storageState === 'relay-pending' ? prev : record);
+          return { inserted, record: memoryVaultFallback.get(vaultKey) };
+        }
+        return new Promise((resolve, reject) => {
+          const tx = idb.transaction(VAULT_STORE, 'readwrite');
+          const store = tx.objectStore(VAULT_STORE);
+          const getReq = store.get(vaultKey);
+          let inserted = false;
+          let saved = record;
+          getReq.onsuccess = () => {
+            const existing = getReq.result;
+            inserted = !existing;
+            if (existing && existing.storageState === 'local-encrypted' && storageState === 'relay-pending') {
+              saved = existing;
+              return;
+            }
+            if (existing && existing.createdAt && !msg.createdAt) {
+              saved.createdAt = existing.createdAt;
+            }
+            store.put(saved);
+          };
+          tx.oncomplete = () => resolve({ inserted, record: saved });
+          tx.onerror = () => reject(tx.error || new Error('Failed to write local encrypted vault.'));
+        });
+      }
+
+      async function vaultGetConversationMessages(ownerUsername, conversationId) {
+        const owner = normalizeUsername(ownerUsername);
+        const idb = await openLocalVault();
+        if (!idb) {
+          const out = [];
+          for (const rec of memoryVaultFallback.values()) {
+            if (rec.ownerUsername === owner && rec.conversationId === conversationId) out.push(rec);
+          }
+          return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        }
+        return new Promise((resolve) => {
+          const tx = idb.transaction(VAULT_STORE, 'readonly');
+          const store = tx.objectStore(VAULT_STORE);
+          const idx = store.index('byOwnerConv');
+          const req = idx.getAll([owner, conversationId]);
+          req.onsuccess = () => {
+            const rows = Array.isArray(req.result) ? req.result : [];
+            rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+            resolve(rows);
+          };
+          req.onerror = () => resolve([]);
+        });
+      }
 
       // ---------- Application State (session & private keys stay strictly in memory) ----------
       const state = {
@@ -1199,8 +1397,11 @@
       };
 
       const BASE_TITLE = 'Keylock — End-to-End Encrypted Messaging';
+      let activeClientId = '';
       let unsubConversations = null;
       let unsubMessages = null;
+      let unsubSession = null;
+      let heartbeatTimer = null;
       let checkTimer = null;
       let searchTimer = null;
       let toastTimer = null;
@@ -1209,6 +1410,49 @@
       let msgSnapSeq = 0;
       let hasLoadedConversationsOnce = false;
       const seenLastMsgIds = new Map();
+
+      function stopSessionMonitor() {
+        if (heartbeatTimer) {
+          clearInterval(heartbeatTimer);
+          heartbeatTimer = null;
+        }
+        if (unsubSession) {
+          unsubSession();
+          unsubSession = null;
+        }
+      }
+
+      function startSessionMonitor(username, clientId) {
+        stopSessionMonitor();
+        if (!db) return;
+        const u = normalizeUsername(username);
+        heartbeatTimer = setInterval(() => {
+          if (state.user && state.user.username === u && activeClientId === clientId) {
+            fb.heartbeatSessionLock(u, clientId);
+          }
+        }, SESSION_HEARTBEAT_MS);
+
+        unsubSession = onSnapshot(
+          doc(db, 'sessions', u),
+          (snap) => {
+            if (!state.user || state.user.username !== u || activeClientId !== clientId) return;
+            if (!snap.exists()) return;
+            const data = snap.data();
+            if (data.clientId && data.clientId !== clientId) {
+              signOut('This account was signed in from another browser client.');
+            }
+          },
+          (error) => {
+            console.error('Session monitor error:', error);
+          },
+        );
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && state.user && activeClientId) {
+          fb.heartbeatSessionLock(state.user.username, activeClientId);
+        }
+      });
 
       function syncDocumentTitle() {
         const total = Object.values(state.unreadCounts).reduce((sum, n) => sum + (n || 0), 0);
@@ -1288,6 +1532,52 @@
         if (box) box.scrollTop = box.scrollHeight;
       }
 
+      async function persistAndDeleteIfRecipient(me, convId, docId, rawData) {
+        const msgObj = {
+          ...rawData,
+          id: docId,
+          conversationId: convId,
+          clientMsgId: rawData.clientMsgId || docId,
+          createdAt: tsToIso(rawData.createdAt),
+        };
+        if (msgObj.recipientUsername === me) {
+          // 1. Persist ciphertext locally BEFORE removing from Firebase.
+          const { inserted, record } = await vaultPutEncryptedMessage(me, msgObj, 'local-encrypted');
+          // 2. Delete the relayed ciphertext from Firebase once safely stored locally.
+          const delKey = `${convId}/${docId}`;
+          if (!deletingMsgIds.has(delKey)) {
+            deletingMsgIds.add(delKey);
+            fb.deleteDeliveredMessage(convId, docId)
+              .catch((err) => console.error('Failed to delete delivered relay message:', err))
+              .finally(() => deletingMsgIds.delete(delKey));
+          }
+          return { inserted, record, deletedFromRelay: true };
+        }
+        // Sender keeps an encrypted local copy marked awaiting delivery until recipient deletes it.
+        const { inserted, record } = await vaultPutEncryptedMessage(me, msgObj, 'relay-pending');
+        return { inserted, record, deletedFromRelay: false };
+      }
+
+      async function refreshLocalPreview(me, conv) {
+        const localRows = await vaultGetConversationMessages(me, conv.id);
+        if (localRows.length === 0) return;
+        const latest = localRows[localRows.length - 1];
+        const dec = await decryptOne(latest, conv.peer);
+        state.previews[conv.id] = dec.decryptionError ? 'Could not decrypt message' : dec.plaintext;
+      }
+
+      async function renderActiveConversationFromVault(me, conv) {
+        const localRows = await vaultGetConversationMessages(me, conv.id);
+        const decList = await Promise.all(localRows.map((m) => decryptOne(m, conv.peer)));
+        if (state.activeConvId !== conv.id) return;
+        state.messages = decList;
+        if (decList.length > 0) {
+          const last = decList[decList.length - 1];
+          seenLastMsgIds.set(conv.id, last.clientMsgId || last.id);
+          state.previews[conv.id] = last.decryptionError ? 'Could not decrypt message' : last.plaintext;
+        }
+      }
+
       function subscribeConversations() {
         if (unsubConversations) {
           unsubConversations();
@@ -1336,47 +1626,49 @@
             state.loadingConversations = false;
             render();
 
-            // Fetch & decrypt the single latest preview message whenever a conversation updates.
+            // Check each updated conversation: drain incoming messages into local encrypted vault & delete from Firebase.
             for (const conv of list) {
-              if (conv.stampKey !== 'pending' && lastPreviewStamp.get(conv.id) === conv.stampKey) continue;
+              if (isFirstLoad) {
+                await refreshLocalPreview(me, conv);
+              }
+              const shouldCheck = isFirstLoad || conv.stampKey === 'pending' || lastPreviewStamp.get(conv.id) !== conv.stampKey;
+              if (!shouldCheck) continue;
               if (conv.stampKey !== 'pending') lastPreviewStamp.set(conv.id, conv.stampKey);
+
               const mq = query(
                 collection(db, 'conversations', conv.id, 'messages'),
                 where('conversationId', '==', conv.id),
-                orderBy('createdAt', 'desc'),
-                limit(1),
+                limit(50),
               );
               getDocs(mq)
                 .then(async (ms) => {
-                  if (ms.empty) return;
-                  const doc0 = ms.docs[0];
-                  const md = doc0.data();
-                  const prevSeenId = seenLastMsgIds.get(conv.id);
-                  seenLastMsgIds.set(conv.id, doc0.id);
-
-                  const dec = await decryptOne(
-                    { ...md, id: doc0.id, createdAt: tsToIso(md.createdAt) },
-                    conv.peer,
-                  );
-                  const previewText = dec.decryptionError ? 'Could not decrypt message' : dec.plaintext;
-                  state.previews[conv.id] = previewText;
-
-                  // Notify receiver when a new message arrives in a non-active conversation.
-                  const isNewMsg = prevSeenId !== doc0.id;
-                  if (
-                    isNewMsg &&
+                  if (!state.user || state.user.username !== me) return;
+                  let latestIncoming = null;
+                  for (const docSnap of ms.docs) {
+                    const md = docSnap.data();
+                    if (md.recipientUsername !== me) continue;
+                    const res = await persistAndDeleteIfRecipient(me, conv.id, docSnap.id, md);
+                    if (res.inserted) latestIncoming = res.record;
+                  }
+                  await refreshLocalPreview(me, conv);
+                  if (conv.id === state.activeConvId && latestIncoming) {
+                    await renderActiveConversationFromVault(me, conv);
+                    scrollMessagesToBottom();
+                  } else if (
+                    latestIncoming &&
                     !isFirstLoad &&
-                    md.senderUsername !== me &&
                     conv.id !== state.activeConvId
                   ) {
+                    const dec = await decryptOne(latestIncoming, conv.peer);
+                    const previewText = dec.decryptionError ? 'Could not decrypt message' : dec.plaintext;
                     state.unreadCounts[conv.id] = (state.unreadCounts[conv.id] || 0) + 1;
                     syncDocumentTitle();
-                    showIncomingToast(conv.id, md.senderUsername, previewText);
+                    showIncomingToast(conv.id, latestIncoming.senderUsername, previewText);
                   }
                   render();
                 })
                 .catch((err) => {
-                  console.error('Preview fetch failed:', err);
+                  console.error('Inbox sync failed:', err);
                 });
             }
           },
@@ -1394,7 +1686,8 @@
           unsubMessages = null;
         }
         const conv = state.conversations.find((c) => c.id === convId);
-        if (!conv || !db) return;
+        if (!conv || !db || !state.user) return;
+        const me = state.user.username;
 
         state.activeConvId = convId;
         if (state.unreadCounts[convId]) {
@@ -1410,7 +1703,12 @@
         state.sendError = '';
         state.securityOpen = false;
         state.safetyNumber = await computeSafetyNumber(state.user.keyFingerprint, conv.peer.keyFingerprint);
+
+        // Immediately load encrypted message history from local IndexedDB vault and decrypt for display.
+        await renderActiveConversationFromVault(me, conv);
+        state.loadingMessages = false;
         render();
+        scrollMessagesToBottom();
 
         const msgPath = `conversations/${convId}/messages`;
         const qRef = query(
@@ -1423,21 +1721,26 @@
           qRef,
           async (snap) => {
             const mySeq = ++msgSnapSeq;
-            const rawList = snap.docs
-              .map((d) => {
-                const data = d.data();
-                return { ...data, id: d.id, createdAt: tsToIso(data.createdAt) };
-              })
-              .reverse();
-
-            const decList = await Promise.all(rawList.map((m) => decryptOne(m, conv.peer)));
-            if (mySeq !== msgSnapSeq || state.activeConvId !== convId) return;
-            state.messages = decList;
-            if (decList.length > 0) {
-              const last = decList[decList.length - 1];
-              seenLastMsgIds.set(convId, last.id);
-              state.previews[convId] = last.decryptionError ? 'Could not decrypt message' : last.plaintext;
+            const presentIds = new Set();
+            const rawDocs = snap.docs.slice().reverse();
+            for (const d of rawDocs) {
+              const data = d.data();
+              presentIds.add(data.clientMsgId || d.id);
+              await persistAndDeleteIfRecipient(me, convId, d.id, data);
             }
+            // Any of our own previously-sent messages no longer in Firebase have been delivered & deleted by the peer.
+            const localRows = await vaultGetConversationMessages(me, convId);
+            for (const row of localRows) {
+              if (
+                row.senderUsername === me &&
+                row.storageState === 'relay-pending' &&
+                !presentIds.has(row.clientMsgId)
+              ) {
+                await vaultPutEncryptedMessage(me, row, 'local-encrypted');
+              }
+            }
+            if (mySeq !== msgSnapSeq || state.activeConvId !== convId || !state.user) return;
+            await renderActiveConversationFromVault(me, conv);
             if (state.unreadCounts[convId]) {
               delete state.unreadCounts[convId];
               syncDocumentTitle();
@@ -1455,9 +1758,16 @@
         );
       }
 
-      function signOut() {
+      function signOut(noticeMessage) {
+        const prevUser = state.user ? state.user.username : '';
+        const prevClient = activeClientId;
+        stopSessionMonitor();
         if (unsubMessages) { unsubMessages(); unsubMessages = null; }
         if (unsubConversations) { unsubConversations(); unsubConversations = null; }
+        activeClientId = '';
+        if (prevUser && prevClient) {
+          fb.releaseSessionLock(prevUser, prevClient);
+        }
         clearTimeout(toastTimer);
         state.user = null;
         state.keyBundle = null;
@@ -1474,10 +1784,11 @@
         state.mode = 'signin';
         state.signinKey = '';
         state.uploadedFileName = '';
-        state.signinNotice = '';
+        state.signinNotice = typeof noticeMessage === 'string' ? noticeMessage : '';
         state.signinError = '';
         lastPreviewStamp.clear();
         seenLastMsgIds.clear();
+        deletingMsgIds.clear();
         hasLoadedConversationsOnce = false;
         syncDocumentTitle();
         render();
@@ -2138,15 +2449,23 @@
                       state.signinError = 'Private key validation failed. Make sure the username and key file match.';
                       return;
                     }
+                    const myClientId = createClientMsgId();
+                    await fb.acquireSessionLock(u, myClientId);
+                    activeClientId = myClientId;
                     state.signinKey = '';
                     state.uploadedFileName = '';
                     state.user = storedUser;
                     state.keyBundle = bundle;
                     state.loadingConversations = true;
                     render();
+                    startSessionMonitor(u, myClientId);
                     subscribeConversations();
-                  } catch {
-                    state.signinError = 'Sign-in failed. Please check your username, key file, and Firebase connection.';
+                  } catch (err) {
+                    if (err && err.code === 'SESSION_ACTIVE') {
+                      state.signinError = err.message;
+                    } else {
+                      state.signinError = 'Sign-in failed. Please check your username, key file, and Firebase connection.';
+                    }
                   } finally {
                     state.signingIn = false;
                     render();
@@ -2503,7 +2822,13 @@
                       ? h(
                           'div',
                           { className: 'cipher-block' },
-                          h('p', { className: 'cipher-title', text: `Firestore ciphertext (${msg.algorithm})` }),
+                          h('p', {
+                            className: 'cipher-title',
+                            text:
+                              msg.storageState === 'relay-pending'
+                                ? `Encrypted relay in Firebase · awaiting receipt (${msg.algorithm})`
+                                : `Stored locally encrypted · deleted from Firebase (${msg.algorithm})`,
+                          }),
                           h('p', { className: 'cipher-val', text: msg.ciphertext }),
                           h('p', { className: 'cipher-val', style: 'margin-top:4px;opacity:0.8;', text: `IV: ${msg.iv}` }),
                         )
@@ -2529,6 +2854,7 @@
             render();
             try {
               const clientMsgId = createClientMsgId();
+              const nowIso = new Date().toISOString();
               const encrypted = await encryptMessage({
                 plaintext: text,
                 myEncPrivateKey: state.keyBundle.encPrivateKey,
@@ -2538,6 +2864,23 @@
                 recipientUsername: activeConv.peer.username,
                 clientMsgId,
               });
+              // Save sender's own encrypted copy in local vault before relaying via Firebase.
+              await vaultPutEncryptedMessage(
+                state.user.username,
+                {
+                  id: clientMsgId,
+                  conversationId: activeConv.id,
+                  clientMsgId,
+                  senderUsername: state.user.username,
+                  recipientUsername: activeConv.peer.username,
+                  ciphertext: encrypted.ciphertext,
+                  iv: encrypted.iv,
+                  algorithm: encrypted.algorithm,
+                  createdAt: nowIso,
+                },
+                'relay-pending',
+              );
+              await renderActiveConversationFromVault(state.user.username, activeConv);
               await fb.sendEncryptedMessage(
                 activeConv.id,
                 state.user.username,

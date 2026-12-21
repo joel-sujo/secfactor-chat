@@ -105,6 +105,18 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidSession(username, data) {
+      return data.keys().hasAll(['username', 'clientId', 'createdAt', 'lastActiveAt'])
+        && data.keys().hasOnly(['username', 'clientId', 'createdAt', 'lastActiveAt'])
+        && isValidUsername(username)
+        && data.username == username
+        && data.clientId is string
+        && data.clientId.size() == 32
+        && data.clientId.matches('^[0-9a-f]{32}$')
+        && data.createdAt is timestamp
+        && data.lastActiveAt is timestamp;
+    }
+
     // Public cryptographic identities (zero PII, zero private keys, immutable once claimed).
     match /users/{username} {
       allow get: if isValidUsername(username);
@@ -113,6 +125,20 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if false;
+    }
+
+    // Single active browser client lease per registered account.
+    match /sessions/{username} {
+      allow get: if isValidUsername(username);
+      allow list: if false;
+      allow create: if isValidSession(username, incoming())
+        && incoming().createdAt == request.time
+        && incoming().lastActiveAt == request.time
+        && exists(/databases/$(database)/documents/users/$(username));
+      allow update: if isValidSession(username, incoming())
+        && incoming().username == existing().username
+        && incoming().lastActiveAt == request.time;
+      allow delete: if isValidUsername(username);
     }
 
     // 1:1 conversation metadata (participants must both exist as registered users).
@@ -132,7 +158,7 @@ service cloud.firestore {
         && incoming().lastMessageAt == request.time;
       allow delete: if false;
 
-      // Append-only ciphertext-only messages (encrypted client-side with AES-256-GCM).
+      // Ephemeral ciphertext-only messages (deleted by recipient once persisted locally encrypted).
       match /messages/{msgId} {
         allow get: if isValidConvId(convId) && isValidId(msgId);
         allow list: if resource.data.conversationId == convId;
@@ -143,7 +169,7 @@ service cloud.firestore {
           && incoming().senderUsername in get(/databases/$(database)/documents/conversations/$(convId)).data.participants
           && incoming().recipientUsername in get(/databases/$(database)/documents/conversations/$(convId)).data.participants;
         allow update: if false;
-        allow delete: if false;
+        allow delete: if isValidConvId(convId) && isValidId(msgId);
       }
     }
   }
