@@ -1429,12 +1429,67 @@
 
       // ---------- Single-Client Lease & Local Encrypted Vault (IndexedDB) ----------
       const SESSION_HEARTBEAT_MS = 10 * 1000;
-      const SESSION_LEASE_MS = 20 * 1000;
+      const SESSION_LEASE_MS = 5 * 1000;
+      const SESSION_PING_RETRY_LOCK_MS = 5 * 1000;
       const SESSION_INACTIVE_MS = 20 * 1000;
       const SESSION_CHECK_MS = 1000;
+      const LOCK_MARKER_KEY = 'keylock-session-lock-v1';
       const VAULT_DB_NAME = 'keylock-local-vault-v1';
       const VAULT_STORE = 'messages';
       const memoryVaultFallback = new Map();
+
+      function saveLockMarker(userObj, clientId, reason) {
+        if (!userObj || !userObj.username || typeof window === 'undefined' || !window.sessionStorage) return;
+        try {
+          window.sessionStorage.setItem(
+            LOCK_MARKER_KEY,
+            JSON.stringify({
+              user: {
+                username: userObj.username,
+                authPublicKey: userObj.authPublicKey,
+                encPublicKey: userObj.encPublicKey,
+                keyFingerprint: userObj.keyFingerprint,
+              },
+              clientId: clientId || '',
+              reason: reason || '',
+            }),
+          );
+        } catch {
+          // ignore storage quota / privacy mode errors
+        }
+      }
+
+      function readLockMarker() {
+        try {
+          if (typeof window === 'undefined' || !window.sessionStorage) return null;
+          const raw = window.sessionStorage.getItem(LOCK_MARKER_KEY);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          if (
+            !parsed ||
+            !parsed.user ||
+            !USERNAME_REGEX.test(parsed.user.username || '') ||
+            !parsed.user.authPublicKey ||
+            !parsed.user.encPublicKey ||
+            !parsed.user.keyFingerprint
+          ) {
+            return null;
+          }
+          return parsed;
+        } catch {
+          return null;
+        }
+      }
+
+      function clearLockMarker() {
+        try {
+          if (typeof window !== 'undefined' && window.sessionStorage) {
+            window.sessionStorage.removeItem(LOCK_MARKER_KEY);
+          }
+        } catch {
+          // ignore
+        }
+      }
       const deletingMsgIds = new Set();
       let vaultDbPromise = null;
 
@@ -1706,6 +1761,7 @@
       const BASE_TITLE = 'Keylock — End-to-End Encrypted Messaging';
       let activeClientId = '';
       let lastPingSuccessAt = 0;
+      let lastPingFailedAt = 0;
       let pingInFlight = false;
       let unsubConversations = null;
       let unsubMessages = null;
@@ -1749,8 +1805,11 @@
           }
           if (res && res.ok) {
             lastPingSuccessAt = Date.now();
+            lastPingFailedAt = 0;
           } else if (res && res.reason === 'taken') {
             signOut('This account was signed in from another browser client.');
+          } else if (!lastPingFailedAt) {
+            lastPingFailedAt = Date.now();
           }
         } finally {
           pingInFlight = false;
@@ -1766,11 +1825,14 @@
         if (unsubMessages) { unsubMessages(); unsubMessages = null; }
         if (unsubConversations) { unsubConversations(); unsubConversations = null; }
         clearTimeout(toastTimer);
+        const lockReason = reason || 'Session inactive — no server ping received. All data remains encrypted on this device.';
         // Keep activeClientId & IndexedDB encrypted data & cookies intact; do NOT delete /sessions/{username}
-        // so the 20-second lockout applies from the last confirmed server ping.
+        // so the 5-second lockout applies from the last confirmed server ping.
+        saveLockMarker(lockedUser, activeClientId, lockReason);
+        lastPingFailedAt = 0;
         state.locked = true;
         state.lockedUser = lockedUser;
-        state.lockReason = reason || 'Session inactive — no server ping received. All data remains encrypted on this device.';
+        state.lockReason = lockReason;
         state.unlockKey = '';
         state.unlockMode = 'file';
         state.unlockFileName = '';
@@ -1795,6 +1857,7 @@
         if (!db) return;
         const u = normalizeUsername(username);
         lastPingSuccessAt = Date.now();
+        lastPingFailedAt = 0;
 
         heartbeatTimer = setInterval(() => {
           if (state.user && !state.locked && state.user.username === u && activeClientId === clientId) {
@@ -1804,8 +1867,12 @@
 
         inactiveCheckTimer = setInterval(() => {
           if (!state.user || state.locked || state.user.username !== u || activeClientId !== clientId) return;
+          if (lastPingFailedAt > 0 && Date.now() - lastPingFailedAt >= SESSION_PING_RETRY_LOCK_MS) {
+            lockInactiveSession('Session inactive — server ping failed for 5 seconds.');
+            return;
+          }
           if (lastPingSuccessAt > 0 && Date.now() - lastPingSuccessAt >= SESSION_INACTIVE_MS) {
-            lockInactiveSession('Session inactive — no server ping received for 20 seconds.');
+            lockInactiveSession('Session inactive — no server ping received.');
           }
         }, SESSION_CHECK_MS);
 
@@ -2261,6 +2328,8 @@
         if (unsubConversations) { unsubConversations(); unsubConversations = null; }
         activeClientId = '';
         lastPingSuccessAt = 0;
+        lastPingFailedAt = 0;
+        clearLockMarker();
         clearTimeout(toastTimer);
         state.user = null;
         state.keyBundle = null;
@@ -2996,6 +3065,8 @@
                     await fb.acquireSessionLock(u, myClientId);
                     activeClientId = myClientId;
                     lastPingSuccessAt = Date.now();
+                    lastPingFailedAt = 0;
+                    saveLockMarker(storedUser, myClientId, '');
                     state.locked = false;
                     state.lockedUser = null;
                     state.lockReason = '';
@@ -4112,6 +4183,8 @@
             await fb.acquireSessionLock(u, unlockClientId);
             activeClientId = unlockClientId;
             lastPingSuccessAt = Date.now();
+            lastPingFailedAt = 0;
+            saveLockMarker(lu, unlockClientId, '');
             state.locked = false;
             state.lockedUser = null;
             state.lockReason = '';
@@ -4237,7 +4310,7 @@
             h('p', {
               className: 'helper',
               style: 'margin-top:12px;text-align:center;',
-              text: 'If left inactive, another session can sign in 20 seconds after the last server ping.',
+              text: 'If left inactive, another session can sign in 5 seconds after the last server ping.',
             }),
           ),
         );
@@ -4281,6 +4354,22 @@
           render();
         }
       });
+
+      // Require re-signing in after every page refresh while preserving encrypted local messages.
+      const bootLock = readLockMarker();
+      if (bootLock) {
+        activeClientId = bootLock.clientId || '';
+        state.locked = true;
+        state.lockedUser = bootLock.user;
+        state.lockReason =
+          bootLock.reason ||
+          'Page refreshed — session locked to protect your messages. Sign in again with your key to continue.';
+        state.unlockKey = '';
+        state.unlockMode = 'file';
+        state.unlockFileName = '';
+        state.unlockError = '';
+        state.unlocking = false;
+      }
 
       render();
     </script>
