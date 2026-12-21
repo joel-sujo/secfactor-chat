@@ -800,5 +800,5 @@ wss.on('connection', (ws) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Keylock server serving root index.html on http://localhost:${PORT}`);
+  console.log(`secfactor-chat server serving root index.html on http://localhost:${PORT}`);
 });

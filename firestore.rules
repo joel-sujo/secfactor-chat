@@ -338,7 +338,7 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'participants', 'admins'])
           && isValidGroupAdminUpdate(convId, incoming())
         );
-      allow delete: if false;
+      allow delete: if isValidGroupConvId(convId) && existing().type == 'group';
 
       // Ephemeral ciphertext-only messages (deleted by recipient once persisted locally encrypted).
       match /messages/{msgId} {

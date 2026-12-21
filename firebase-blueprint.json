@@ -247,7 +247,7 @@
     },
     "/conversations/{convId}": {
       "schema": { "$ref": "#/entities/Conversation" },
-      "description": "Metadata for 1:1 conversations between two registered users."
+      "description": "Metadata for 1:1 and group conversations (max 30 members); group chats can be deleted by group admins."
     },
     "/conversations/{convId}/messages/{msgId}": {
       "schema": { "$ref": "#/entities/EncryptedMessage" },

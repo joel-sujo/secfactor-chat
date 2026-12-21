@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Keylock — End-to-End Encrypted Messaging</title>
+    <title>secfactor-chat — End-to-End Encrypted Messaging</title>
     <meta
       name="description"
       content="Zero-knowledge end-to-end encrypted web messenger powered by Google Firebase Firestore with 10,000-character client-side private keys and real-time encrypted chats."
     />
-    <meta property="og:title" content="Keylock — End-to-End Encrypted Messaging" />
+    <meta property="og:title" content="secfactor-chat — End-to-End Encrypted Messaging" />
     <meta
       property="og:description"
       content="Zero-knowledge end-to-end encrypted web messenger powered by Google Firebase Firestore with 10,000-character client-side private keys and real-time encrypted chats."
@@ -1639,7 +1639,7 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `${safe}-keylock-private-key.txt`;
+        a.download = `${safe}-secfactor-chat-private-key.txt`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -2044,6 +2044,60 @@
               throw err;
             }
             handleFirestoreError(err, OperationType.UPDATE, path);
+          }
+        },
+
+        async deleteGroupConversation(convId, actorUsername) {
+          const database = await ensureDb();
+          const actor = normalizeUsername(actorUsername);
+          const convRef = doc(database, 'conversations', convId);
+          const path = `conversations/${convId}`;
+          try {
+            const snap = await getDoc(convRef);
+            if (!snap.exists()) return;
+            const existing = snap.data();
+            if (existing.type !== 'group') {
+              throw new Error('Only group chats can be deleted.');
+            }
+            const existingAdmins =
+              Array.isArray(existing.admins) && existing.admins.length > 0
+                ? existing.admins.map(normalizeUsername)
+                : existing.createdBy
+                  ? [normalizeUsername(existing.createdBy)]
+                  : [];
+            if (!existingAdmins.includes(actor)) {
+              throw new Error('Only group admins can delete this group.');
+            }
+            // Best-effort cleanup of pending relay ciphertexts before deleting the group doc.
+            try {
+              for (let round = 0; round < 10; round++) {
+                const mq = query(
+                  collection(database, 'conversations', convId, 'messages'),
+                  where('conversationId', '==', convId),
+                  limit(100),
+                );
+                const ms = await getDocs(mq);
+                if (ms.empty) break;
+                const batch = writeBatch(database);
+                for (const d of ms.docs) {
+                  batch.delete(d.ref);
+                }
+                await batch.commit();
+                if (ms.size < 100) break;
+              }
+            } catch {
+              // Do not block deleting the group metadata if relay drain hits an intermittent issue.
+            }
+            await deleteDoc(convRef);
+          } catch (err) {
+            if (
+              err &&
+              typeof err.message === 'string' &&
+              (err.message.includes('admin') || err.message.includes('Only group chats'))
+            ) {
+              throw err;
+            }
+            handleFirestoreError(err, OperationType.DELETE, path);
           }
         },
 
@@ -2517,6 +2571,33 @@
         });
       }
 
+      async function vaultDeleteConversationMessages(ownerUsername, conversationId) {
+        const owner = normalizeUsername(ownerUsername);
+        for (const [k, rec] of Array.from(memoryVaultFallback.entries())) {
+          if (rec && rec.ownerUsername === owner && rec.conversationId === conversationId) {
+            memoryVaultFallback.delete(k);
+          }
+        }
+        const idb = await openLocalVault();
+        if (!idb) return;
+        return new Promise((resolve) => {
+          try {
+            const tx = idb.transaction(VAULT_STORE, 'readwrite');
+            const store = tx.objectStore(VAULT_STORE);
+            const idx = store.index('byOwnerConv');
+            const keysReq = idx.getAllKeys([owner, conversationId]);
+            keysReq.onsuccess = () => {
+              const keys = Array.isArray(keysReq.result) ? keysReq.result : [];
+              for (const key of keys) store.delete(key);
+            };
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          } catch {
+            resolve();
+          }
+        });
+      }
+
       function clearAllCookies() {
         try {
           const raw = document.cookie;
@@ -2708,11 +2789,13 @@
         groupSettingsSavedNote: '',
         groupSettingsSaving: false,
         groupSettingsError: '',
+        groupDeleteConfirming: false,
+        deletingGroup: false,
         groupMembersOpen: false,
         groupMembersFilter: '',
       };
 
-      const BASE_TITLE = 'Keylock — End-to-End Encrypted Messaging';
+      const BASE_TITLE = 'secfactor-chat — End-to-End Encrypted Messaging';
       let activeClientId = '';
       let sessionEpoch = 0;
       let pendingSignOutPromise = null;
@@ -2983,6 +3066,8 @@
         state.groupSettingsLastAdded = '';
         state.groupSettingsError = '';
         state.groupSettingsSaving = false;
+        state.groupDeleteConfirming = false;
+        state.deletingGroup = false;
         state.groupMembersOpen = false;
         state.groupMembersFilter = '';
         clearTimeout(groupSearchTimer);
@@ -3387,6 +3472,8 @@
                 state.securityOpen = false;
                 state.groupSettingsOpen = false;
                 state.groupSettingsConvId = null;
+                state.groupDeleteConfirming = false;
+                state.deletingGroup = false;
                 state.groupMembersOpen = false;
                 state.msgDetailsId = null;
               } else if (updatedActive.type === 'group') {
@@ -3515,6 +3602,8 @@
         state.groupSettingsMemberFilter = '';
         state.groupSettingsLastAdded = '';
         state.groupSettingsError = '';
+        state.groupDeleteConfirming = false;
+        state.deletingGroup = false;
         state.groupMembersOpen = false;
         state.groupMembersFilter = '';
         state.msgDetailsId = null;
@@ -3644,6 +3733,8 @@
         state.groupSettingsSavedNote = '';
         state.groupSettingsError = '';
         state.groupSettingsSaving = false;
+        state.groupDeleteConfirming = false;
+        state.deletingGroup = false;
         state.groupMembersOpen = false;
         state.groupMembersFilter = '';
         clearTimeout(groupSearchTimer);
@@ -3948,6 +4039,7 @@
       }
 
       function closeGroupSettingsModal() {
+        if (state.deletingGroup) return;
         clearTimeout(groupSearchTimer);
         clearTimeout(groupSavedNoteTimer);
         groupSearchSeq++;
@@ -3966,6 +4058,8 @@
         state.groupSettingsSavedNote = '';
         state.groupSettingsSaving = false;
         state.groupSettingsError = '';
+        state.groupDeleteConfirming = false;
+        state.deletingGroup = false;
         render();
       }
 
@@ -3995,6 +4089,8 @@
         state.groupSettingsSavedNote = '';
         state.groupSettingsSaving = false;
         state.groupSettingsError = '';
+        state.groupDeleteConfirming = false;
+        state.deletingGroup = false;
         render();
         triggerGroupSettingsSearch('');
       }
@@ -4007,6 +4103,9 @@
           if (parsed && typeof parsed.error === 'string') {
             if (parsed.error.toLowerCase().includes('permission')) {
               if (typeof parsed.path === 'string' && parsed.path.startsWith('conversations/')) {
+                if (parsed.operationType === 'delete') {
+                  return 'Missing Firebase permissions to delete this group. Please make sure you are an admin and try again.';
+                }
                 return 'Missing Firebase permissions for this group update. Please make sure you are an admin and try again.';
               }
               return `Missing Firebase permissions (${parsed.path || 'unknown path'}): ${parsed.error}`;
@@ -4358,7 +4457,7 @@
               'div',
               { className: 'brand-row' },
               h('div', { className: 'brand-icon brand-icon-dark' }, iconEl('lock')),
-              h('span', { className: 'brand-wordmark', text: 'Keylock' }),
+              h('span', { className: 'brand-wordmark', text: 'secfactor-chat' }),
             ),
             h('h1', { className: 'aside-headline', text: 'Private conversations only your key can unlock.' }),
             h('p', {
@@ -4554,7 +4653,7 @@
                 ),
                 h('p', {
                   className: 'google-auth-note',
-                  text: 'Google accounts use your email as your username and are labeled "Google account" throughout Keylock. Because they do not use a 10,000-character private key, any chat including a Google account appears in pink (lower security). Normal-only chats appear in green.',
+                  text: 'Google accounts use your email as your username and are labeled "Google account" throughout secfactor-chat. Because they do not use a 10,000-character private key, any chat including a Google account appears in pink (lower security). Normal-only chats appear in green.',
                 }),
               ),
             );
@@ -4683,7 +4782,7 @@
                     checked: state.confirmedSaved,
                     onChange: (e) => { state.confirmedSaved = e.target.checked; render(); },
                   }),
-                  h('span', { text: 'I have saved my private key file safely and understand that Keylock cannot recover it.' }),
+                  h('span', { text: 'I have saved my private key file safely and understand that secfactor-chat cannot recover it.' }),
                 ),
                 state.regError
                   ? h('div', { className: 'alert alert-err', role: 'alert' }, iconEl('alert'), h('span', { text: state.regError }))
@@ -4739,7 +4838,7 @@
             if (!file) return;
             state.signinError = '';
             if (file.size > 256 * 1024) {
-              state.signinError = 'This file is too large to be a Keylock private key.';
+              state.signinError = 'This file is too large to be a secfactor-chat private key.';
               render();
               return;
             }
@@ -5041,7 +5140,7 @@
               'div',
               { className: 'brand-row mobile-brand' },
               h('div', { className: 'brand-icon' }, iconEl('lock')),
-              h('span', { className: 'brand-wordmark', text: 'Keylock' }),
+              h('span', { className: 'brand-wordmark', text: 'secfactor-chat' }),
             ),
             h(
               'div',
@@ -5199,7 +5298,7 @@
               'div',
               { className: 'brand-row' },
               h('div', { className: 'brand-icon brand-icon-sm' }, iconEl('lock')),
-              h('span', { className: 'brand-wordmark', style: 'font-size:16px;', text: 'Keylock' }),
+              h('span', { className: 'brand-wordmark', style: 'font-size:16px;', text: 'secfactor-chat' }),
             ),
             h(
               'button',
@@ -7318,14 +7417,120 @@
                   h('span', { className: 'admin-kv-val mono', style: 'font-size:11.5px;', text: 'ECDH P-256 + AES-256-GCM' }),
                 ),
               ),
+              h(
+                'div',
+                { className: 'danger-zone' },
+                h('p', { style: 'margin:0;font-size:13.5px;font-weight:600;color:#fca5a5;', text: 'Delete group' }),
+                h('p', {
+                  className: 'card-desc',
+                  style: 'font-size:12px;margin-top:4px;',
+                  text: 'Permanently delete this group chat for all members and clear its local encrypted history from this browser.',
+                }),
+                h(
+                  'div',
+                  { className: 'danger-zone-box' },
+                  state.groupDeleteConfirming
+                    ? h(
+                        'div',
+                        null,
+                        h('p', {
+                          style: 'margin:0 0 10px;font-size:12.5px;line-height:1.45;color:#fecaca;font-weight:500;',
+                          text: `Delete "${activeConv.title}" permanently for all ${count} members? This cannot be undone.`,
+                        }),
+                        h(
+                          'div',
+                          { style: 'display:flex;gap:8px;flex-wrap:wrap;' },
+                          h('button', {
+                            type: 'button',
+                            className: 'btn btn-secondary',
+                            style: 'flex:1;min-width:96px;',
+                            disabled: state.deletingGroup,
+                            text: 'Cancel',
+                            onClick: () => {
+                              if (state.deletingGroup) return;
+                              state.groupDeleteConfirming = false;
+                              state.groupSettingsError = '';
+                              render();
+                            },
+                          }),
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'btn-danger-solid',
+                              style: 'flex:1.4;min-width:140px;',
+                              disabled: state.deletingGroup,
+                              onClick: async () => {
+                                if (state.deletingGroup || !state.user) return;
+                                const targetConvId = activeConv.id;
+                                const actor = state.user.username;
+                                state.deletingGroup = true;
+                                state.groupSettingsError = '';
+                                render();
+                                try {
+                                  await groupUpdateQueue.catch(() => {});
+                                  await fb.deleteGroupConversation(targetConvId, actor);
+                                  await vaultDeleteConversationMessages(actor, targetConvId).catch(() => {});
+                                  if (state.activeConvId === targetConvId) {
+                                    if (unsubMessages) {
+                                      unsubMessages();
+                                      unsubMessages = null;
+                                    }
+                                    state.activeConvId = null;
+                                    state.messages = [];
+                                    state.chatMenuOpen = false;
+                                    state.securityOpen = false;
+                                    state.groupMembersOpen = false;
+                                    state.msgDetailsId = null;
+                                  }
+                                  state.conversations = state.conversations.filter((c) => c.id !== targetConvId);
+                                  delete state.previews[targetConvId];
+                                  delete state.unreadCounts[targetConvId];
+                                  state.groupSettingsOpen = false;
+                                  state.groupSettingsConvId = null;
+                                  state.groupDeleteConfirming = false;
+                                  state.deletingGroup = false;
+                                  syncDocumentTitle();
+                                  render();
+                                } catch (err) {
+                                  state.deletingGroup = false;
+                                  state.groupSettingsError = formatGroupAdminError(err);
+                                  render();
+                                }
+                              },
+                            },
+                            state.deletingGroup ? iconEl('spinner') : iconEl('alert'),
+                            h('span', { text: state.deletingGroup ? 'Deleting group...' : 'Delete permanently' }),
+                          ),
+                        ),
+                      )
+                    : h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'btn-danger-solid',
+                          disabled: state.deletingGroup || state.groupSettingsSaving,
+                          onClick: () => {
+                            state.groupDeleteConfirming = true;
+                            state.groupSettingsError = '';
+                            render();
+                          },
+                        },
+                        iconEl('alert'),
+                        h('span', { text: 'Delete group' }),
+                      ),
+                ),
+              ),
             );
           }
 
-          const footStatusText = state.groupSettingsSaving
-            ? 'Syncing change...'
-            : state.groupSettingsSavedNote
-              ? state.groupSettingsSavedNote
-              : `${count} / ${MAX_GROUP_MEMBERS} members · ${adminCount} ${adminCount === 1 ? 'admin' : 'admins'}`;
+          const footStatusText = state.deletingGroup
+            ? 'Deleting group...'
+            : state.groupSettingsSaving
+              ? 'Syncing change...'
+              : state.groupSettingsSavedNote
+                ? state.groupSettingsSavedNote
+                : `${count} / ${MAX_GROUP_MEMBERS} members · ${adminCount} ${adminCount === 1 ? 'admin' : 'admins'}`;
 
           shell.appendChild(
             h(
@@ -7453,6 +7658,7 @@
                       h('button', {
                         type: 'button',
                         className: 'btn btn-primary',
+                        disabled: state.deletingGroup,
                         text: 'Done',
                         onClick: closeGroupSettingsModal,
                       }),
