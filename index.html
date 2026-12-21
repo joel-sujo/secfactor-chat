@@ -2705,6 +2705,7 @@
         groupSettingsSearching: false,
         groupSettingsSearchError: '',
         groupSettingsLastAdded: '',
+        groupSettingsSavedNote: '',
         groupSettingsSaving: false,
         groupSettingsError: '',
         groupMembersOpen: false,
@@ -2722,6 +2723,9 @@
       let unsubConversations = null;
       let unsubMessages = null;
       let unsubSession = null;
+      let groupUpdateQueue = Promise.resolve();
+      let groupPendingOpsCount = 0;
+      let groupSavedNoteTimer = null;
 
       async function awaitPendingSignOut() {
         const pending = pendingSignOutPromise;
@@ -3386,12 +3390,33 @@
                 state.groupMembersOpen = false;
                 state.msgDetailsId = null;
               } else if (updatedActive.type === 'group') {
-                if (!isGroupAdmin(updatedActive)) {
-                  state.groupSettingsOpen = false;
+                const keepOptimistic =
+                  groupPendingOpsCount > 0 && state.groupSettingsConvId === updatedActive.id;
+                if (!keepOptimistic) {
+                  if (!isGroupAdmin(updatedActive)) {
+                    state.groupSettingsOpen = false;
+                  } else if (
+                    state.groupSettingsOpen &&
+                    state.groupSettingsConvId === updatedActive.id
+                  ) {
+                    const liveAdmins = getGroupAdmins(updatedActive);
+                    const liveAdminSet = new Set(liveAdmins);
+                    state.groupSettingsAdmins = liveAdmins;
+                    state.groupSettingsMembers = (updatedActive.members || []).slice().sort((a, b) => {
+                      const aA = liveAdminSet.has(normalizeUsername(a.username));
+                      const bA = liveAdminSet.has(normalizeUsername(b.username));
+                      if (aA !== bA) return aA ? -1 : 1;
+                      return a.username.localeCompare(b.username);
+                    });
+                    const nameInput = document.getElementById('group-settings-name-input');
+                    if (!nameInput || document.activeElement !== nameInput) {
+                      state.groupSettingsName = updatedActive.name || updatedActive.title || '';
+                    }
+                  }
+                  state.safetyNumber = await computeGroupSafetyNumber(
+                    updatedActive.members.map((m) => m.keyFingerprint),
+                  );
                 }
-                state.safetyNumber = await computeGroupSafetyNumber(
-                  updatedActive.members.map((m) => m.keyFingerprint),
-                );
                 if (mySeq !== convSnapSeq) return;
                 await renderActiveConversationFromVault(me, updatedActive);
               }
@@ -3616,11 +3641,14 @@
         state.groupSettingsSearch = '';
         state.groupSettingsResults = [];
         state.groupSettingsLastAdded = '';
+        state.groupSettingsSavedNote = '';
         state.groupSettingsError = '';
         state.groupSettingsSaving = false;
         state.groupMembersOpen = false;
         state.groupMembersFilter = '';
         clearTimeout(groupSearchTimer);
+        clearTimeout(groupSavedNoteTimer);
+        groupPendingOpsCount = 0;
         state.msgDetailsId = null;
         state.msgDetailsError = '';
         state.msgDetailsRefreshing = false;
@@ -3921,6 +3949,7 @@
 
       function closeGroupSettingsModal() {
         clearTimeout(groupSearchTimer);
+        clearTimeout(groupSavedNoteTimer);
         groupSearchSeq++;
         state.groupSettingsOpen = false;
         state.groupSettingsConvId = null;
@@ -3934,6 +3963,7 @@
         state.groupSettingsSearching = false;
         state.groupSettingsSearchError = '';
         state.groupSettingsLastAdded = '';
+        state.groupSettingsSavedNote = '';
         state.groupSettingsSaving = false;
         state.groupSettingsError = '';
         render();
@@ -3941,6 +3971,7 @@
 
       function openGroupSettingsModal(conv) {
         if (!conv || !isGroupAdmin(conv)) return;
+        clearTimeout(groupSavedNoteTimer);
         const admins = getGroupAdmins(conv);
         const adminSet = new Set(admins);
         const sortedMembers = (conv.members || []).slice().sort((a, b) => {
@@ -3961,10 +3992,228 @@
         state.groupSettingsSearching = false;
         state.groupSettingsSearchError = '';
         state.groupSettingsLastAdded = '';
+        state.groupSettingsSavedNote = '';
         state.groupSettingsSaving = false;
         state.groupSettingsError = '';
         render();
         triggerGroupSettingsSearch('');
+      }
+
+      function formatGroupAdminError(err) {
+        const msg = err && typeof err.message === 'string' ? err.message : '';
+        if (!msg) return 'Could not update group settings in Firebase.';
+        try {
+          const parsed = JSON.parse(msg);
+          if (parsed && typeof parsed.error === 'string') {
+            if (parsed.error.toLowerCase().includes('permission')) {
+              return 'Missing Firebase permissions for this group update. Please make sure you are an admin and try again.';
+            }
+            return parsed.error;
+          }
+        } catch {
+          // plain error string
+        }
+        return msg;
+      }
+
+      function flashGroupSavedNote(text) {
+        clearTimeout(groupSavedNoteTimer);
+        state.groupSettingsSavedNote = text || 'Saved';
+        groupSavedNoteTimer = setTimeout(() => {
+          state.groupSettingsSavedNote = '';
+          if (state.groupSettingsOpen) render();
+        }, 2200);
+      }
+
+      function commitInstantGroupUpdate(conv, nextSpec, options) {
+        if (!conv || conv.type !== 'group' || !state.user) return;
+        const opts = options || {};
+        const actorUsername = state.user.username;
+        const meName = normalizeUsername(actorUsername);
+        const trimmedName = String(
+          nextSpec.name !== undefined ? nextSpec.name : state.groupSettingsName || conv.name || conv.title || '',
+        ).trim();
+        if (!trimmedName || trimmedName.length > GROUP_NAME_MAX) {
+          state.groupSettingsError = `Enter a group name (1–${GROUP_NAME_MAX} characters).`;
+          render();
+          return;
+        }
+        const rawMembers = Array.isArray(nextSpec.members) ? nextSpec.members : state.groupSettingsMembers;
+        const dedupMembersMap = new Map();
+        for (const m of rawMembers) {
+          const u = normalizeUsername(m && m.username);
+          if (u && !dedupMembersMap.has(u)) dedupMembersMap.set(u, m);
+        }
+        const nextMembers = Array.from(dedupMembersMap.values());
+        if (nextMembers.length < 2) {
+          state.groupSettingsError = 'Group chats must have at least 2 members.';
+          render();
+          return;
+        }
+        if (nextMembers.length > MAX_GROUP_MEMBERS) {
+          state.groupSettingsError = `Group chats are limited to ${MAX_GROUP_MEMBERS} members.`;
+          render();
+          return;
+        }
+        const rawAdmins = Array.isArray(nextSpec.admins) ? nextSpec.admins : state.groupSettingsAdmins;
+        const nextAdminSet = new Set();
+        for (const a of rawAdmins) {
+          const u = normalizeUsername(a);
+          if (u && dedupMembersMap.has(u)) nextAdminSet.add(u);
+        }
+        const nextAdmins = Array.from(nextAdminSet).sort();
+        if (nextAdmins.length < 1) {
+          state.groupSettingsError = 'Group chats must keep at least 1 admin.';
+          render();
+          return;
+        }
+
+        // Snapshot previous confirmed state for rollback if Firebase rejects.
+        const prevConvSnapshot = {
+          name: conv.name,
+          title: conv.title,
+          members: (conv.members || []).slice(),
+          peersMap: { ...(conv.peersMap || {}) },
+          admins: (conv.admins || []).slice(),
+        };
+        const prevModalSnapshot = {
+          name: state.groupSettingsName,
+          members: state.groupSettingsMembers.slice(),
+          admins: state.groupSettingsAdmins.slice(),
+          lastAdded: state.groupSettingsLastAdded,
+        };
+
+        // Apply optimistically right away so UI reflects changes instantaneously.
+        const nextPeersMap = {};
+        for (const m of nextMembers) {
+          nextPeersMap[normalizeUsername(m.username)] = m;
+        }
+        const sortedMembers = nextMembers.slice().sort((a, b) => {
+          const aA = nextAdminSet.has(normalizeUsername(a.username));
+          const bA = nextAdminSet.has(normalizeUsername(b.username));
+          if (aA !== bA) return aA ? -1 : 1;
+          return a.username.localeCompare(b.username);
+        });
+
+        conv.name = trimmedName;
+        conv.title = trimmedName;
+        conv.members = sortedMembers;
+        conv.peersMap = nextPeersMap;
+        conv.admins = nextAdmins;
+
+        const selfRemovedFromMembers = !dedupMembersMap.has(meName);
+        const selfRemovedAdmin = !nextAdminSet.has(meName);
+
+        state.groupSettingsName = trimmedName;
+        state.groupSettingsMembers = sortedMembers;
+        state.groupSettingsAdmins = nextAdmins;
+        state.groupSettingsError = '';
+        state.groupSettingsSavedNote = '';
+        if (opts.addedHandle !== undefined) {
+          state.groupSettingsLastAdded = opts.addedHandle;
+        }
+
+        if (selfRemovedFromMembers) {
+          state.groupSettingsOpen = false;
+          state.groupSettingsConvId = null;
+          state.conversations = state.conversations.filter((c) => c.id !== conv.id);
+          if (state.activeConvId === conv.id) {
+            if (unsubMessages) {
+              unsubMessages();
+              unsubMessages = null;
+            }
+            state.activeConvId = null;
+            state.messages = [];
+            state.chatMenuOpen = false;
+            state.securityOpen = false;
+            state.groupMembersOpen = false;
+            state.msgDetailsId = null;
+          }
+        } else if (selfRemovedAdmin) {
+          state.groupSettingsOpen = false;
+          state.groupSettingsConvId = null;
+        }
+
+        groupPendingOpsCount++;
+        state.groupSettingsSaving = true;
+        render();
+
+        computeGroupSafetyNumber(sortedMembers.map((m) => m.keyFingerprint))
+          .then((fp) => {
+            if (state.activeConvId === conv.id) {
+              state.safetyNumber = fp;
+              render();
+            }
+          })
+          .catch(() => {});
+
+        const convId = conv.id;
+        const memberUsernames = sortedMembers.map((m) => m.username);
+
+        groupUpdateQueue = groupUpdateQueue
+          .catch(() => {})
+          .then(async () => {
+            try {
+              const updated = await fb.updateGroupSettings(
+                convId,
+                actorUsername,
+                trimmedName,
+                memberUsernames,
+                nextAdmins,
+              );
+              const liveConv = state.conversations.find((c) => c.id === convId) || conv;
+              if (groupPendingOpsCount <= 1) {
+                liveConv.name = updated.name;
+                liveConv.title = updated.name;
+                liveConv.members = updated.members;
+                liveConv.peersMap = updated.peersMap;
+                liveConv.admins = updated.admins;
+                if (state.groupSettingsOpen && state.groupSettingsConvId === convId) {
+                  const updatedAdminSet = new Set(updated.admins);
+                  state.groupSettingsAdmins = updated.admins;
+                  state.groupSettingsMembers = updated.members.slice().sort((a, b) => {
+                    const aA = updatedAdminSet.has(normalizeUsername(a.username));
+                    const bA = updatedAdminSet.has(normalizeUsername(b.username));
+                    if (aA !== bA) return aA ? -1 : 1;
+                    return a.username.localeCompare(b.username);
+                  });
+                  flashGroupSavedNote(opts.savedText || 'Saved');
+                }
+                if (state.activeConvId === convId && state.user) {
+                  state.safetyNumber = await computeGroupSafetyNumber(
+                    updated.members.map((m) => m.keyFingerprint),
+                  );
+                  await renderActiveConversationFromVault(state.user.username, liveConv);
+                }
+              }
+            } catch (err) {
+              // Rollback optimistic update on failure.
+              conv.name = prevConvSnapshot.name;
+              conv.title = prevConvSnapshot.title;
+              conv.members = prevConvSnapshot.members;
+              conv.peersMap = prevConvSnapshot.peersMap;
+              conv.admins = prevConvSnapshot.admins;
+              if (selfRemovedFromMembers && !state.conversations.some((c) => c.id === convId)) {
+                state.conversations = [conv, ...state.conversations];
+              }
+              if (state.groupSettingsConvId === convId || selfRemovedFromMembers || selfRemovedAdmin) {
+                state.groupSettingsOpen = true;
+                state.groupSettingsConvId = convId;
+                state.groupSettingsName = prevModalSnapshot.name;
+                state.groupSettingsMembers = prevModalSnapshot.members;
+                state.groupSettingsAdmins = prevModalSnapshot.admins;
+                state.groupSettingsLastAdded = prevModalSnapshot.lastAdded;
+                state.groupSettingsSavedNote = '';
+                state.groupSettingsError = formatGroupAdminError(err);
+              }
+            } finally {
+              groupPendingOpsCount = Math.max(0, groupPendingOpsCount - 1);
+              if (groupPendingOpsCount === 0) {
+                state.groupSettingsSaving = false;
+              }
+              render();
+            }
+          });
       }
 
       function triggerGroupSettingsSearch(q) {
@@ -4063,20 +4312,29 @@
                 h('button', {
                   type: 'button',
                   className: 'btn-add-sm',
-                  disabled: isFull || state.groupSettingsSaving,
+                  disabled: isFull,
                   text: isFull ? 'Full' : 'Add',
                   onClick: () => {
+                    const activeConv = state.conversations.find((c) => c.id === state.groupSettingsConvId);
+                    if (!activeConv) return;
                     if (state.groupSettingsMembers.length >= MAX_GROUP_MEMBERS) {
                       state.groupSettingsError = `Group chats are limited to ${MAX_GROUP_MEMBERS} members.`;
                       render();
                       return;
                     }
-                    if (!state.groupSettingsMembers.some((m) => normalizeUsername(m.username) === normalizeUsername(u.username))) {
-                      state.groupSettingsMembers = [...state.groupSettingsMembers, u];
-                      state.groupSettingsLastAdded = formatHandle(u.username);
-                    }
-                    state.groupSettingsError = '';
-                    render();
+                    const targetHandle = normalizeUsername(u.username);
+                    if (state.groupSettingsMembers.some((m) => normalizeUsername(m.username) === targetHandle)) return;
+                    commitInstantGroupUpdate(
+                      activeConv,
+                      {
+                        members: [...state.groupSettingsMembers, u],
+                        admins: state.groupSettingsAdmins,
+                      },
+                      {
+                        addedHandle: formatHandle(u.username),
+                        savedText: `Added ${formatHandle(u.username)}`,
+                      },
+                    );
                   },
                 }),
               ),
@@ -4439,6 +4697,9 @@
                       state.regError = '';
                       render();
                       try {
+                        if (auth && auth.currentUser) {
+                          await firebaseSignOut(auth).catch(() => {});
+                        }
                         const created = state.pendingBundle.username;
                         await fb.registerPublicUser(state.pendingBundle);
                         state.generatedKey = '';
@@ -4597,6 +4858,9 @@
                   render();
                   try {
                     await awaitPendingSignOut();
+                    if (auth && auth.currentUser) {
+                      await firebaseSignOut(auth).catch(() => {});
+                    }
                     const storedUser = await fb.fetchUserForSignIn(u);
                     if (!storedUser) {
                       state.signinError = 'No account found with that username.';
@@ -6724,83 +6988,27 @@
           ).length;
           const proposedHasGoogle = state.groupSettingsMembers.some((m) => isGoogleAccount(m));
           const meName = normalizeUsername(state.user.username);
-          const selfStillInMembers = state.groupSettingsMembers.some(
-            (m) => normalizeUsername(m.username) === meName,
-          );
-          const selfStillAdmin = selfStillInMembers && adminSet.has(meName);
           const currentTab = state.groupSettingsTab || 'members';
+          const trimmedGroupName = state.groupSettingsName.trim();
+          const nameChanged =
+            trimmedGroupName !== String(activeConv.name || activeConv.title || '').trim();
 
-          const origMembersKey = (activeConv.members || []).map((m) => normalizeUsername(m.username)).sort().join(',');
-          const nextMembersKey = state.groupSettingsMembers.map((m) => normalizeUsername(m.username)).sort().join(',');
-          const origAdminsKey = getGroupAdmins(activeConv).join(',');
-          const nextAdminsKey = state.groupSettingsMembers
-            .map((m) => normalizeUsername(m.username))
-            .filter((u) => adminSet.has(u))
-            .sort()
-            .join(',');
-          const isDirtyNow = () =>
-            state.groupSettingsName.trim() !== String(activeConv.name || activeConv.title || '').trim() ||
-            origMembersKey !== nextMembersKey ||
-            origAdminsKey !== nextAdminsKey;
-          const dirty = isDirtyNow();
-
-          const handleSaveGroupSettings = async () => {
-            if (state.groupSettingsSaving) return;
-            const trimmedName = state.groupSettingsName.trim();
-            if (!trimmedName || trimmedName.length > GROUP_NAME_MAX) {
+          const handleSaveGroupName = () => {
+            if (!trimmedGroupName || trimmedGroupName.length > GROUP_NAME_MAX) {
               state.groupSettingsError = `Enter a group name (1–${GROUP_NAME_MAX} characters).`;
-              state.groupSettingsTab = 'general';
               render();
               return;
             }
-            if (state.groupSettingsMembers.length < 2) {
-              state.groupSettingsError = 'Group chats must have at least 2 members.';
-              state.groupSettingsTab = 'members';
-              render();
-              return;
-            }
-            if (state.groupSettingsMembers.length > MAX_GROUP_MEMBERS) {
-              state.groupSettingsError = `Group chats are limited to ${MAX_GROUP_MEMBERS} members.`;
-              state.groupSettingsTab = 'members';
-              render();
-              return;
-            }
-            const nextAdmins = state.groupSettingsMembers
-              .map((m) => normalizeUsername(m.username))
-              .filter((u) => adminSet.has(u));
-            if (nextAdmins.length < 1) {
-              state.groupSettingsError = 'Group chats must keep at least 1 admin.';
-              state.groupSettingsTab = 'members';
-              render();
-              return;
-            }
-            state.groupSettingsSaving = true;
-            state.groupSettingsError = '';
-            render();
-            try {
-              const updated = await fb.updateGroupSettings(
-                activeConv.id,
-                state.user.username,
-                trimmedName,
-                state.groupSettingsMembers.map((m) => m.username),
-                nextAdmins,
-              );
-              activeConv.name = updated.name;
-              activeConv.title = updated.name;
-              activeConv.members = updated.members;
-              activeConv.peersMap = updated.peersMap;
-              activeConv.admins = updated.admins;
-              state.safetyNumber = await computeGroupSafetyNumber(
-                updated.members.map((m) => m.keyFingerprint),
-              );
-              await renderActiveConversationFromVault(state.user.username, activeConv);
-              closeGroupSettingsModal();
-            } catch (err) {
-              state.groupSettingsSaving = false;
-              state.groupSettingsError =
-                (err && err.message) || 'Could not update group settings in Firebase.';
-              render();
-            }
+            if (!nameChanged) return;
+            commitInstantGroupUpdate(
+              activeConv,
+              {
+                name: trimmedGroupName,
+                members: state.groupSettingsMembers,
+                admins: state.groupSettingsAdmins,
+              },
+              { savedText: 'Group name saved' },
+            );
           };
 
           const buildAdminMemberRow = (m) => {
@@ -6845,7 +7053,7 @@
                 h('button', {
                   type: 'button',
                   className: `btn-role-sm ${isMemberAdmin ? 'active' : ''}`,
-                  disabled: state.groupSettingsSaving || isLastAdmin,
+                  disabled: isLastAdmin,
                   title: isLastAdmin
                     ? 'Group chats must keep at least 1 admin'
                     : isMemberAdmin
@@ -6853,22 +7061,35 @@
                       : `Assign admin role to ${formatHandle(m.username)}`,
                   text: isMemberAdmin ? 'Remove admin' : 'Make admin',
                   onClick: () => {
+                    let nextAdmins;
                     if (isMemberAdmin) {
                       if (adminCount <= 1) return;
-                      state.groupSettingsAdmins = state.groupSettingsAdmins.filter(
+                      nextAdmins = state.groupSettingsAdmins.filter(
                         (x) => normalizeUsername(x) !== mName,
                       );
-                    } else if (!adminSet.has(mName)) {
-                      state.groupSettingsAdmins = [...state.groupSettingsAdmins, mName];
+                    } else {
+                      nextAdmins = adminSet.has(mName)
+                        ? state.groupSettingsAdmins
+                        : [...state.groupSettingsAdmins, mName];
                     }
-                    state.groupSettingsError = '';
-                    render();
+                    commitInstantGroupUpdate(
+                      activeConv,
+                      {
+                        members: state.groupSettingsMembers,
+                        admins: nextAdmins,
+                      },
+                      {
+                        savedText: isMemberAdmin
+                          ? `Removed admin role from ${formatHandle(m.username)}`
+                          : `${formatHandle(m.username)} is now an admin`,
+                      },
+                    );
                   },
                 }),
                 h('button', {
                   type: 'button',
                   className: 'btn-remove-sm',
-                  disabled: state.groupSettingsSaving || cannotRemove,
+                  disabled: cannotRemove,
                   title: isLastAdmin
                     ? 'Assign another admin before removing this member'
                     : count <= 2
@@ -6877,14 +7098,20 @@
                   text: 'Remove',
                   onClick: () => {
                     if (cannotRemove) return;
-                    state.groupSettingsMembers = state.groupSettingsMembers.filter(
+                    const nextMembers = state.groupSettingsMembers.filter(
                       (x) => normalizeUsername(x.username) !== mName,
                     );
-                    state.groupSettingsAdmins = state.groupSettingsAdmins.filter(
+                    const nextAdmins = state.groupSettingsAdmins.filter(
                       (x) => normalizeUsername(x) !== mName,
                     );
-                    state.groupSettingsError = '';
-                    render();
+                    commitInstantGroupUpdate(
+                      activeConv,
+                      {
+                        members: nextMembers,
+                        admins: nextAdmins,
+                      },
+                      { savedText: `Removed ${formatHandle(m.username)}` },
+                    );
                   },
                 }),
               ),
@@ -6905,18 +7132,10 @@
           const bodyChildren = [];
           if (currentTab === 'members') {
             bodyChildren.push(
-              !selfStillAdmin
-                ? h('p', {
-                    className: 'admin-notice',
-                    text: selfStillInMembers
-                      ? 'Notice: you are removing your own admin role. Another admin will need to re-assign it if you want it back.'
-                      : 'Notice: you are removing yourself from this group. Once saved, you will leave the group.',
-                  })
-                : null,
               h(
                 'div',
                 { className: 'admin-section-bar' },
-                h('span', { text: 'Assign admin roles or remove members' }),
+                h('span', { text: 'Changes apply immediately to all members' }),
                 h('span', {
                   className: `group-count tabular ${isFull ? 'full' : ''}`,
                   text: `${count} / ${MAX_GROUP_MEMBERS} · ${adminCount} ${adminCount === 1 ? 'admin' : 'admins'}`,
@@ -6974,7 +7193,7 @@
                 'div',
                 { className: 'admin-section-bar' },
                 h('span', {
-                  text: isFull ? `Member limit reached (${MAX_GROUP_MEMBERS} max)` : 'Search directory by username or email',
+                  text: isFull ? `Member limit reached (${MAX_GROUP_MEMBERS} max)` : 'Tap Add to include someone immediately',
                 }),
                 h('span', {
                   className: `group-count tabular ${isFull ? 'full' : ''}`,
@@ -7001,7 +7220,7 @@
                     'p',
                     { className: 'admin-added-note' },
                     iconEl('check'),
-                    h('span', { text: `Added ${state.groupSettingsLastAdded} to pending members.` }),
+                    h('span', { text: `Added ${state.groupSettingsLastAdded} to the group.` }),
                   )
                 : null,
               searchResultsBox,
@@ -7019,40 +7238,53 @@
                     id: 'group-settings-name-count',
                     className: 'tabular',
                     style: 'font-size:11.5px;color:var(--ink-subtle);',
-                    text: `${state.groupSettingsName.trim().length} / ${GROUP_NAME_MAX}`,
+                    text: `${trimmedGroupName.length} / ${GROUP_NAME_MAX}`,
                   }),
                 ),
-                h('input', {
-                  id: 'group-settings-name-input',
-                  type: 'text',
-                  className: 'input',
-                  style: 'margin-top:8px;',
-                  maxlength: String(GROUP_NAME_MAX),
-                  placeholder: 'Enter group chat name',
-                  value: state.groupSettingsName,
-                  onInput: (e) => {
-                    state.groupSettingsName = e.target.value;
-                    state.groupSettingsError = '';
-                    const countEl = document.getElementById('group-settings-name-count');
-                    if (countEl) countEl.textContent = `${state.groupSettingsName.trim().length} / ${GROUP_NAME_MAX}`;
-                    const saveBtn = document.getElementById('save-group-settings-btn');
-                    if (saveBtn) {
-                      saveBtn.disabled =
-                        state.groupSettingsSaving ||
-                        !state.groupSettingsName.trim() ||
-                        state.groupSettingsMembers.length < 2 ||
-                        adminCount < 1;
-                    }
-                    const statusEl = document.getElementById('admin-foot-status');
-                    if (statusEl) {
-                      const nextDirty = isDirtyNow();
-                      statusEl.className = `admin-foot-status ${nextDirty ? 'dirty' : ''}`;
-                      statusEl.textContent = nextDirty
-                        ? 'Unsaved changes'
-                        : `${count} / ${MAX_GROUP_MEMBERS} members · ${adminCount} ${adminCount === 1 ? 'admin' : 'admins'}`;
-                    }
-                  },
-                }),
+                h(
+                  'div',
+                  { style: 'display:flex;gap:8px;margin-top:8px;align-items:center;' },
+                  h('input', {
+                    id: 'group-settings-name-input',
+                    type: 'text',
+                    className: 'input',
+                    style: 'flex:1;min-width:0;',
+                    maxlength: String(GROUP_NAME_MAX),
+                    placeholder: 'Enter group chat name',
+                    value: state.groupSettingsName,
+                    onKeydown: (e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSaveGroupName();
+                      }
+                    },
+                    onInput: (e) => {
+                      state.groupSettingsName = e.target.value;
+                      state.groupSettingsError = '';
+                      const nextLen = state.groupSettingsName.trim().length;
+                      const nextChanged =
+                        state.groupSettingsName.trim() !== String(activeConv.name || activeConv.title || '').trim();
+                      const countEl = document.getElementById('group-settings-name-count');
+                      if (countEl) countEl.textContent = `${nextLen} / ${GROUP_NAME_MAX}`;
+                      const saveNameBtn = document.getElementById('save-group-name-btn');
+                      if (saveNameBtn) {
+                        saveNameBtn.disabled = state.groupSettingsSaving || nextLen === 0 || !nextChanged;
+                      }
+                    },
+                  }),
+                  h(
+                    'button',
+                    {
+                      id: 'save-group-name-btn',
+                      type: 'button',
+                      className: 'btn btn-secondary',
+                      style: 'flex-shrink:0;',
+                      disabled: state.groupSettingsSaving || trimmedGroupName.length === 0 || !nameChanged,
+                      onClick: handleSaveGroupName,
+                    },
+                    h('span', { text: 'Save name' }),
+                  ),
+                ),
               ),
               h(
                 'div',
@@ -7092,6 +7324,12 @@
             );
           }
 
+          const footStatusText = state.groupSettingsSaving
+            ? 'Syncing change...'
+            : state.groupSettingsSavedNote
+              ? state.groupSettingsSavedNote
+              : `${count} / ${MAX_GROUP_MEMBERS} members · ${adminCount} ${adminCount === 1 ? 'admin' : 'admins'}`;
+
           shell.appendChild(
             h(
               'div',
@@ -7101,7 +7339,7 @@
                 'aria-modal': 'true',
                 'aria-label': 'Group admin panel',
                 onClick: (e) => {
-                  if (e.target === e.currentTarget && !state.groupSettingsSaving) closeGroupSettingsModal();
+                  if (e.target === e.currentTarget) closeGroupSettingsModal();
                 },
               },
               h(
@@ -7130,7 +7368,6 @@
                       type: 'button',
                       className: 'icon-btn',
                       'aria-label': 'Close group admin panel',
-                      disabled: state.groupSettingsSaving,
                       onClick: closeGroupSettingsModal,
                     },
                     iconEl('close'),
@@ -7149,7 +7386,6 @@
                         role: 'tab',
                         'aria-selected': String(currentTab === 'members'),
                         className: `admin-tab ${currentTab === 'members' ? 'active' : ''}`,
-                        disabled: state.groupSettingsSaving,
                         onClick: () => {
                           state.groupSettingsTab = 'members';
                           state.groupSettingsLastAdded = '';
@@ -7166,7 +7402,6 @@
                         role: 'tab',
                         'aria-selected': String(currentTab === 'add'),
                         className: `admin-tab ${currentTab === 'add' ? 'active' : ''}`,
-                        disabled: state.groupSettingsSaving,
                         onClick: () => {
                           state.groupSettingsTab = 'add';
                           render();
@@ -7184,7 +7419,6 @@
                         role: 'tab',
                         'aria-selected': String(currentTab === 'general'),
                         className: `admin-tab ${currentTab === 'general' ? 'active' : ''}`,
-                        disabled: state.groupSettingsSaving,
                         onClick: () => {
                           state.groupSettingsTab = 'general';
                           state.groupSettingsLastAdded = '';
@@ -7212,37 +7446,19 @@
                     { className: 'admin-foot-row' },
                     h('span', {
                       id: 'admin-foot-status',
-                      className: `admin-foot-status ${dirty ? 'dirty' : ''}`,
-                      text: dirty
-                        ? 'Unsaved changes'
-                        : `${count} / ${MAX_GROUP_MEMBERS} members · ${adminCount} ${adminCount === 1 ? 'admin' : 'admins'}`,
+                      className: `admin-foot-status ${state.groupSettingsSaving ? 'dirty' : ''}`,
+                      style: state.groupSettingsSavedNote && !state.groupSettingsSaving ? 'color:#4ade80;font-weight:500;' : '',
+                      text: footStatusText,
                     }),
                     h(
                       'div',
                       { className: 'admin-foot-actions' },
                       h('button', {
                         type: 'button',
-                        className: 'btn btn-secondary',
-                        disabled: state.groupSettingsSaving,
-                        text: 'Cancel',
+                        className: 'btn btn-primary',
+                        text: 'Done',
                         onClick: closeGroupSettingsModal,
                       }),
-                      h(
-                        'button',
-                        {
-                          id: 'save-group-settings-btn',
-                          type: 'button',
-                          className: 'btn btn-primary',
-                          disabled:
-                            state.groupSettingsSaving ||
-                            !state.groupSettingsName.trim() ||
-                            state.groupSettingsMembers.length < 2 ||
-                            adminCount < 1,
-                          onClick: handleSaveGroupSettings,
-                        },
-                        state.groupSettingsSaving ? iconEl('spinner') : iconEl('check'),
-                        h('span', { text: state.groupSettingsSaving ? 'Saving...' : 'Save changes' }),
-                      ),
                     ),
                   ),
                 ),
@@ -7410,6 +7626,9 @@
               return;
             }
             await awaitPendingSignOut();
+            if (auth && auth.currentUser) {
+              await firebaseSignOut(auth).catch(() => {});
+            }
             const unlockClientId = activeClientId || createClientMsgId();
             await fb.acquireSessionLock(u, unlockClientId);
             activeClientId = unlockClientId;
@@ -7606,7 +7825,7 @@
             state.msgDetailsId = null;
             state.msgDetailsError = '';
             render();
-          } else if (state.groupSettingsOpen && !state.groupSettingsSaving) {
+          } else if (state.groupSettingsOpen) {
             closeGroupSettingsModal();
           } else if (state.groupMembersOpen) {
             closeGroupMembersModal();
