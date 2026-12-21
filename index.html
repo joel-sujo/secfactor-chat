@@ -4040,6 +4040,25 @@
 
       function closeGroupSettingsModal() {
         if (state.deletingGroup) return;
+        const inputEl = document.getElementById('group-settings-name-input');
+        if (inputEl && state.groupSettingsConvId) {
+          const conv = state.conversations.find((c) => c.id === state.groupSettingsConvId);
+          if (conv && isGroupAdmin(conv)) {
+            const currentName = String(inputEl.value || '').trim();
+            const originalName = String(conv.name || conv.title || '').trim();
+            if (currentName && currentName !== originalName && currentName.length <= GROUP_NAME_MAX) {
+              commitInstantGroupUpdate(
+                conv,
+                {
+                  name: currentName,
+                  members: state.groupSettingsMembers,
+                  admins: state.groupSettingsAdmins,
+                },
+                { savedText: 'Group name saved' },
+              );
+            }
+          }
+        }
         clearTimeout(groupSearchTimer);
         clearTimeout(groupSavedNoteTimer);
         groupSearchSeq++;
@@ -4121,10 +4140,11 @@
       function flashGroupSavedNote(text) {
         clearTimeout(groupSavedNoteTimer);
         state.groupSettingsSavedNote = text || 'Saved';
+        if (state.groupSettingsOpen) render();
         groupSavedNoteTimer = setTimeout(() => {
           state.groupSettingsSavedNote = '';
           if (state.groupSettingsOpen) render();
-        }, 2200);
+        }, 2400);
       }
 
       function commitInstantGroupUpdate(conv, nextSpec, options) {
@@ -7090,16 +7110,29 @@
             trimmedGroupName !== String(activeConv.name || activeConv.title || '').trim();
 
           const handleSaveGroupName = () => {
-            if (!trimmedGroupName || trimmedGroupName.length > GROUP_NAME_MAX) {
+            const inputEl = document.getElementById('group-settings-name-input');
+            const liveRaw = inputEl ? inputEl.value : state.groupSettingsName;
+            const currentName = String(liveRaw || '').trim();
+            const originalName = String(activeConv.name || activeConv.title || '').trim();
+            if (!currentName) {
               state.groupSettingsError = `Enter a group name (1–${GROUP_NAME_MAX} characters).`;
               render();
               return;
             }
-            if (!nameChanged) return;
+            if (currentName.length > GROUP_NAME_MAX) {
+              state.groupSettingsError = `Group name cannot exceed ${GROUP_NAME_MAX} characters.`;
+              render();
+              return;
+            }
+            if (currentName === originalName) {
+              return;
+            }
+            state.groupSettingsName = currentName;
+            state.groupSettingsError = '';
             commitInstantGroupUpdate(
               activeConv,
               {
-                name: trimmedGroupName,
+                name: currentName,
                 members: state.groupSettingsMembers,
                 admins: state.groupSettingsAdmins,
               },
@@ -7330,12 +7363,27 @@
                   'div',
                   { className: 'field-head' },
                   h('label', { className: 'label', for: 'group-settings-name-input', text: 'Group name' }),
-                  h('span', {
-                    id: 'group-settings-name-count',
-                    className: 'tabular',
-                    style: 'font-size:11.5px;color:var(--ink-subtle);',
-                    text: `${trimmedGroupName.length} / ${GROUP_NAME_MAX}`,
-                  }),
+                  h(
+                    'div',
+                    { style: 'display:flex;align-items:center;gap:8px;' },
+                    state.groupSettingsSavedNote === 'Group name saved'
+                      ? h(
+                          'span',
+                          {
+                            className: 'badge-saved-inline',
+                            style: 'font-size:12px;color:#4ade80;font-weight:600;display:inline-flex;align-items:center;gap:4px;',
+                          },
+                          iconEl('check'),
+                          h('span', { text: 'Saved' }),
+                        )
+                      : null,
+                    h('span', {
+                      id: 'group-settings-name-count',
+                      className: 'tabular',
+                      style: 'font-size:11.5px;color:var(--ink-subtle);',
+                      text: `${trimmedGroupName.length} / ${GROUP_NAME_MAX}`,
+                    }),
+                  ),
                 ),
                 h(
                   'div',
@@ -7348,10 +7396,16 @@
                     maxlength: String(GROUP_NAME_MAX),
                     placeholder: 'Enter group chat name',
                     value: state.groupSettingsName,
+                    onBlur: () => {
+                      handleSaveGroupName();
+                    },
                     onKeydown: (e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
                         handleSaveGroupName();
+                        if (document.activeElement === e.target) {
+                          e.target.blur();
+                        }
                       }
                     },
                     onInput: (e) => {
