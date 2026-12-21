@@ -4006,7 +4006,10 @@
           const parsed = JSON.parse(msg);
           if (parsed && typeof parsed.error === 'string') {
             if (parsed.error.toLowerCase().includes('permission')) {
-              return 'Missing Firebase permissions for this group update. Please make sure you are an admin and try again.';
+              if (typeof parsed.path === 'string' && parsed.path.startsWith('conversations/')) {
+                return 'Missing Firebase permissions for this group update. Please make sure you are an admin and try again.';
+              }
+              return `Missing Firebase permissions (${parsed.path || 'unknown path'}): ${parsed.error}`;
             }
             return parsed.error;
           }
