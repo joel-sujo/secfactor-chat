@@ -40,9 +40,20 @@
         "username": {
           "type": "string",
           "minLength": 3,
-          "maxLength": 24,
-          "pattern": "^[a-z0-9][a-z0-9_.-]{2,23}$",
-          "description": "Unique lowercase username handle."
+          "maxLength": 100,
+          "pattern": "^([a-z0-9][a-z0-9_.-]{2,23}|[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,})$",
+          "description": "Unique lowercase username handle (or Google email address for Google accounts)."
+        },
+        "accountType": {
+          "type": "string",
+          "enum": ["google"],
+          "description": "Present and equal to 'google' for Google-authenticated accounts; omitted for standard 10k-key accounts."
+        },
+        "googleUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID for Google-authenticated accounts."
         },
         "authPublicKey": {
           "$ref": "#/entities/P256PublicJwk",
@@ -80,8 +91,8 @@
         "id": {
           "type": "string",
           "minLength": 8,
-          "maxLength": 50,
-          "pattern": "^([a-z0-9_.-]+__[a-z0-9_.-]+|grp_[0-9a-f]{24})$",
+          "maxLength": 202,
+          "pattern": "^([a-z0-9_.+%@-]+__[a-z0-9_.+%@-]+|grp_[0-9a-f]{24})$",
           "description": "Canonical sorted 1:1 ID (userA__userB) or group ID (grp_<24 hex>)."
         },
         "type": {
@@ -98,9 +109,9 @@
         "createdBy": {
           "type": "string",
           "minLength": 3,
-          "maxLength": 24,
-          "pattern": "^[a-z0-9][a-z0-9_.-]{2,23}$",
-          "description": "Username of the group creator."
+          "maxLength": 100,
+          "pattern": "^([a-z0-9][a-z0-9_.-]{2,23}|[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,})$",
+          "description": "Username or email of the group creator."
         },
         "participants": {
           "type": "array",
@@ -127,8 +138,8 @@
         "conversationId": {
           "type": "string",
           "minLength": 8,
-          "maxLength": 50,
-          "pattern": "^([a-z0-9_.-]+__[a-z0-9_.-]+|grp_[0-9a-f]{24})$",
+          "maxLength": 202,
+          "pattern": "^([a-z0-9_.+%@-]+__[a-z0-9_.+%@-]+|grp_[0-9a-f]{24})$",
           "description": "Parent conversation identifier (1:1 or group)."
         },
         "clientMsgId": {
@@ -141,16 +152,16 @@
         "senderUsername": {
           "type": "string",
           "minLength": 3,
-          "maxLength": 24,
-          "pattern": "^[a-z0-9][a-z0-9_.-]{2,23}$",
-          "description": "Lowercase username of the sender."
+          "maxLength": 100,
+          "pattern": "^([a-z0-9][a-z0-9_.-]{2,23}|[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,})$",
+          "description": "Lowercase username or email of the sender."
         },
         "recipientUsername": {
           "type": "string",
           "minLength": 3,
-          "maxLength": 24,
-          "pattern": "^[a-z0-9][a-z0-9_.-]{2,23}$",
-          "description": "Lowercase username of the recipient."
+          "maxLength": 100,
+          "pattern": "^([a-z0-9][a-z0-9_.-]{2,23}|[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,})$",
+          "description": "Lowercase username or email of the recipient."
         },
         "ciphertext": {
           "type": "string",
@@ -196,9 +207,9 @@
         "username": {
           "type": "string",
           "minLength": 3,
-          "maxLength": 24,
-          "pattern": "^[a-z0-9][a-z0-9_.-]{2,23}$",
-          "description": "Lowercase username holding the active browser lease."
+          "maxLength": 100,
+          "pattern": "^([a-z0-9][a-z0-9_.-]{2,23}|[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,})$",
+          "description": "Lowercase username or Google email holding the active browser lease."
         },
         "clientId": {
           "type": "string",

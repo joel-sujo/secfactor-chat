@@ -666,6 +666,119 @@
         color: var(--ink-muted); font-size: 12px; line-height: 1.5;
       }
       .modal-scroll { max-height: 82vh; overflow-y: auto; }
+
+      /* Google account labels & pink vs green security tones */
+      .name-with-badge {
+        display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: nowrap;
+      }
+      .name-with-badge .conv-name,
+      .name-with-badge .account-name {
+        min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .google-badge {
+        display: inline-flex; align-items: center; gap: 4px;
+        padding: 1px 6px; border-radius: 4px;
+        font-size: 9.5px; font-weight: 700; letter-spacing: 0.02em;
+        background: rgba(236, 72, 153, 0.16);
+        color: #f9a8d4;
+        border: 1px solid rgba(244, 114, 182, 0.4);
+        white-space: nowrap; flex-shrink: 0; line-height: 1.45;
+      }
+      .conv-item.active.tone-green { background: rgba(23, 132, 108, 0.18); }
+      .conv-item.active.tone-pink { background: rgba(219, 39, 119, 0.16); }
+
+      /* Message box color coding: green = normal users only, pink = includes Google account */
+      .bubble.mine.tone-green { background: #17846c; color: #f6fbfa; border: 1px solid #22a084; border-bottom-right-radius: 6px; }
+      .bubble.theirs.tone-green { background: #13221f; color: #eaf7f3; border: 1px solid #23473e; border-bottom-left-radius: 6px; }
+      .bubble.mine.tone-green .cipher-block { background: rgba(7, 41, 34, 0.72); color: #c7efe4; }
+      .bubble.theirs.tone-green .cipher-block { background: #0c1715; color: #9fc8bc; border: 1px solid #23473e; }
+      .bubble-sender.tone-green { color: #7bd4bf; }
+
+      .bubble.mine.tone-pink { background: #b83a73; color: #fff5f9; border: 1px solid #d95b93; border-bottom-right-radius: 6px; }
+      .bubble.theirs.tone-pink { background: #2a1622; color: #fceef5; border: 1px solid #5c2842; border-bottom-left-radius: 6px; }
+      .bubble.mine.tone-pink .cipher-block { background: rgba(56, 12, 34, 0.72); color: #fbcfe8; }
+      .bubble.theirs.tone-pink .cipher-block { background: #1a0d15; color: #f2b7d4; border: 1px solid #5c2842; }
+      .bubble.clickable.tone-pink:focus-visible { outline-color: #f472b6; }
+      .bubble-sender.tone-pink { color: #f9a8d4; }
+      .bubble-sender-row {
+        display: flex; align-items: center; gap: 6px; margin: 0 0 3px; flex-wrap: wrap;
+      }
+      .bubble-sender-row .bubble-sender { margin: 0; }
+
+      .member-chip.google {
+        background: rgba(236, 72, 153, 0.14); color: #fbcfe8;
+        border-color: rgba(244, 114, 182, 0.38);
+      }
+      .member-chip.self.google {
+        background: rgba(236, 72, 153, 0.1); color: #f9a8d4;
+        border-color: rgba(244, 114, 182, 0.32);
+      }
+      .incoming-toast.tone-pink {
+        border-color: rgba(244, 114, 182, 0.45);
+      }
+      .incoming-toast.tone-pink .toast-title { color: #f9a8d4; }
+
+      .security-tone-note {
+        margin-top: 10px; border-radius: 8px; padding: 10px 12px;
+        font-size: 12px; line-height: 1.5;
+        display: flex; align-items: flex-start; gap: 8px;
+      }
+      .security-tone-note.green {
+        background: rgba(23, 132, 108, 0.14); border: 1px solid rgba(123, 212, 191, 0.3);
+        color: #b7ebd9;
+      }
+      .security-tone-note.pink {
+        background: rgba(236, 72, 153, 0.12); border: 1px solid rgba(244, 114, 182, 0.38);
+        color: #fbcfe8;
+      }
+      .tone-dot {
+        display: inline-block; width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0;
+        margin-right: 4px; vertical-align: middle;
+      }
+      .tone-dot.green { background: #34d399; }
+      .tone-dot.pink { background: #f472b6; }
+
+      .auth-divider {
+        margin: 18px 0 14px; display: flex; align-items: center; gap: 10px;
+        font-size: 11px; color: var(--ink-subtle); text-transform: uppercase; letter-spacing: 0.08em;
+      }
+      .auth-divider::before, .auth-divider::after {
+        content: ''; flex: 1; height: 1px; background: var(--line);
+      }
+      .btn-google {
+        width: 100%; background: var(--surface-elevated); color: var(--ink);
+        border: 1px solid var(--line-strong); border-radius: 8px;
+        padding: 10px 14px; font-size: 13px; font-weight: 600;
+        display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+        cursor: pointer; transition: background 150ms ease, border-color 150ms ease;
+      }
+      .btn-google:hover:not(:disabled) {
+        background: var(--surface-hover); border-color: rgba(244, 114, 182, 0.5);
+      }
+      .btn-google:disabled { opacity: 0.55; cursor: not-allowed; }
+      .google-auth-note {
+        margin: 10px 0 0; font-size: 11.5px; line-height: 1.48;
+        color: #f9a8d4; background: rgba(236, 72, 153, 0.08);
+        border: 1px solid rgba(244, 114, 182, 0.25);
+        border-radius: 8px; padding: 8px 10px;
+      }
+
+      .danger-zone {
+        border-top: 1px solid var(--err-border); padding-top: 16px; margin-top: 18px;
+      }
+      .danger-zone-box {
+        margin-top: 10px; border-radius: 8px; padding: 12px;
+        background: rgba(220, 38, 38, 0.08); border: 1px solid var(--err-border);
+      }
+      .btn-danger-solid {
+        width: 100%; background: #b91c1c; color: #fff;
+        border: 1px solid #dc2626; border-radius: 8px;
+        padding: 10px 14px; font-size: 13px; font-weight: 600;
+        display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+        cursor: pointer; transition: background 150ms ease, opacity 150ms ease;
+      }
+      .btn-danger-solid:hover:not(:disabled) { background: #dc2626; }
+      .btn-danger-solid:disabled { opacity: 0.45; cursor: not-allowed; }
     </style>
   </head>
   <body>
@@ -691,6 +804,13 @@
         where,
         writeBatch,
       } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-firestore.js';
+      import {
+        GoogleAuthProvider,
+        deleteUser,
+        getAuth,
+        signInWithPopup,
+        signOut as firebaseSignOut,
+      } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
 
       // ---------- Structured Firestore Error Handling ----------
       const OperationType = {
@@ -703,11 +823,19 @@
       };
 
       function handleFirestoreError(error, operationType, path) {
+        const currentAuthUser = auth && auth.currentUser ? auth.currentUser : null;
         const errInfo = {
           error: error instanceof Error ? error.message : String(error),
           authInfo: {
-            userId: state.user ? state.user.username : null,
-            providerInfo: [],
+            userId: currentAuthUser ? currentAuthUser.uid : state.user ? state.user.username : null,
+            email: currentAuthUser ? currentAuthUser.email : null,
+            providerInfo: currentAuthUser
+              ? (currentAuthUser.providerData || []).map((p) => ({
+                  providerId: p.providerId,
+                  displayName: p.displayName,
+                  email: p.email,
+                }))
+              : [],
           },
           operationType,
           path,
@@ -716,8 +844,9 @@
         throw new Error(JSON.stringify(errInfo));
       }
 
-      // ---------- Initialize Firebase Firestore ----------
+      // ---------- Initialize Firebase Firestore & Auth ----------
       let db = null;
+      let auth = null;
       let firebaseInitError = '';
       const firebaseReady = (async () => {
         try {
@@ -728,6 +857,7 @@
           const app = initializeApp(cfg);
           // CRITICAL: Always pass cfg.firestoreDatabaseId explicitly.
           db = getFirestore(app, cfg.firestoreDatabaseId);
+          auth = getAuth(app);
           // Startup connection check.
           try {
             await getDocFromServer(doc(db, 'test', 'connection'));
@@ -746,11 +876,53 @@
       // ---------- Constants ----------
       const PRIVATE_KEY_LENGTH = 10000;
       const KEY_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-      const USERNAME_REGEX = /^[a-z0-9][a-z0-9_.-]{2,23}$/;
+      const STANDARD_USERNAME_REGEX = /^[a-z0-9][a-z0-9_.-]{2,23}$/;
+      const EMAIL_USERNAME_REGEX = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
+      const USERNAME_REGEX = STANDARD_USERNAME_REGEX;
       const ENCRYPTION_ALGORITHM = 'ECDH-P256-HKDF-SHA256-AES-256-GCM';
       const MAX_MESSAGE_CHARS = 4000;
       const MAX_GROUP_MEMBERS = 5;
       const GROUP_NAME_MAX = 40;
+
+      function isValidActorUsername(raw) {
+        const u = normalizeUsername(raw);
+        return STANDARD_USERNAME_REGEX.test(u) || EMAIL_USERNAME_REGEX.test(u);
+      }
+      function isGoogleAccount(userObj) {
+        if (!userObj) return false;
+        if (typeof userObj === 'string') return userObj.includes('@');
+        return userObj.accountType === 'google' || String(userObj.username || '').includes('@');
+      }
+      function formatHandle(raw) {
+        const u = normalizeUsername(raw);
+        if (!u) return '';
+        return u.includes('@') ? u : `@${u}`;
+      }
+      function convHasGoogleAccount(conv) {
+        if (!conv) return isGoogleAccount(state.user);
+        if (conv.type === 'group') {
+          return Array.isArray(conv.members) && conv.members.some((m) => isGoogleAccount(m));
+        }
+        return isGoogleAccount(state.user) || isGoogleAccount(conv.peer);
+      }
+      function googleBadgeEl() {
+        return h('span', { className: 'google-badge', text: 'Google account' });
+      }
+      function googleLogoEl() {
+        const span = document.createElement('span');
+        span.setAttribute('aria-hidden', 'true');
+        span.style.display = 'inline-flex';
+        span.style.alignItems = 'center';
+        span.style.justifyContent = 'center';
+        span.innerHTML =
+          '<svg width="16" height="16" viewBox="0 0 24 24">' +
+          '<path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.25-.96 2.3-2.04 3l3.3 2.56c1.92-1.77 3.04-4.38 3.04-7.48 0-.72-.06-1.42-.19-2.08H12z"/>' +
+          '<path fill="#34A853" d="M12 22c2.75 0 5.05-.9 6.73-2.44l-3.3-2.56c-.9.62-2.06 1-3.43 1-2.64 0-4.88-1.78-5.68-4.18H2.9v2.64C4.57 19.78 8.02 22 12 22z"/>' +
+          '<path fill="#4A90E2" d="M6.32 13.82A5.99 5.99 0 0 1 6 12c0-.63.11-1.24.32-1.82V7.54H2.9A9.97 9.97 0 0 0 2 12c0 1.62.39 3.15 1.07 4.46l3.25-2.64z"/>' +
+          '<path fill="#FBBC05" d="M12 6c1.5 0 2.84.52 3.9 1.52l2.92-2.92C17.04 2.95 14.74 2 12 2 8.02 2 4.57 4.22 2.9 7.54l3.42 2.64C7.12 7.78 9.36 6 12 6z"/>' +
+          '</svg>';
+        return span;
+      }
 
       const AVATAR_PALETTES = [
         { bg: '#15312a', fg: '#7bd4bf' },
@@ -979,6 +1151,43 @@
         };
       }
 
+      // Google accounts do not hold a 10,000-character private key; keys derive deterministically from Google Sign-In identity.
+      async function deriveGoogleKeyBundle(googleUid, rawEmail) {
+        if (!crypto || !crypto.subtle) {
+          throw new Error('Browser cryptography requires HTTPS or localhost.');
+        }
+        const email = normalizeUsername(rawEmail);
+        const uid = String(googleUid || '').trim();
+        if (!uid || !EMAIL_USERNAME_REGEX.test(email)) {
+          throw new Error('Google account email is missing or invalid.');
+        }
+        const keyDigest = await sha512Bytes(`keylock-google-seed-v1:${uid}:${email}`);
+        const salt = await sha256Bytes(`keylock-google-salt-v1:${email}`);
+        const baseKey = await crypto.subtle.importKey('raw', keyDigest, 'PBKDF2', false, ['deriveBits']);
+        const masterBits = new Uint8Array(
+          await crypto.subtle.deriveBits(
+            { name: 'PBKDF2', hash: 'SHA-512', salt, iterations: 100000 },
+            baseKey,
+            512,
+          ),
+        );
+        const authPair = await importP256FromSeed(masterBits.subarray(0, 32), 'ECDSA');
+        const encPair = await importP256FromSeed(masterBits.subarray(32, 64), 'ECDH');
+        keyDigest.fill(0);
+        masterBits.fill(0);
+        const fpRaw = await sha256Bytes(
+          `keylock-fp-v2:${authPair.pubJwk.x}:${authPair.pubJwk.y}:${encPair.pubJwk.x}:${encPair.pubJwk.y}`,
+        );
+        return {
+          username: email,
+          authPrivateKey: authPair.cryptoKey,
+          authPublicKey: authPair.pubJwk,
+          encPrivateKey: encPair.cryptoKey,
+          encPublicKey: encPair.pubJwk,
+          keyFingerprint: bytesToHex(fpRaw),
+        };
+      }
+
       async function signText(privateKey, text) {
         const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey, enc.encode(text));
         return bytesToHex(new Uint8Array(sig));
@@ -1121,6 +1330,12 @@
         await firebaseReady;
         if (!db) throw new Error(firebaseInitError || 'Google Firebase is not configured.');
         return db;
+      }
+
+      async function ensureAuth() {
+        await firebaseReady;
+        if (!auth) throw new Error(firebaseInitError || 'Google Sign-In is not configured.');
+        return auth;
       }
 
       const PEER_CACHE_TTL_MS = 15 * 1000;
@@ -1321,7 +1536,7 @@
                   seen.set(data.username, data);
                 }
               }
-              if (USERNAME_REGEX.test(qNorm) && qNorm !== me && !seen.has(qNorm)) {
+              if (isValidActorUsername(qNorm) && qNorm !== me && !seen.has(qNorm)) {
                 const exactSnap = await getDoc(doc(database, 'users', qNorm));
                 if (exactSnap.exists()) {
                   const data = exactSnap.data();
@@ -1406,7 +1621,7 @@
             const peersMap = {};
             for (const u of participants) {
               const userRec = await getPeerPublicUser(u);
-              if (!userRec) throw new Error(`Member @${u} public key not found.`);
+              if (!userRec) throw new Error(`Member ${formatHandle(u)} public key not found.`);
               members.push(userRec);
               peersMap[u] = userRec;
             }
@@ -1577,6 +1792,120 @@
             console.error('Session release failed:', err);
           }
         },
+
+        async signInWithGoogle() {
+          const authInstance = auth || (await ensureAuth());
+          const provider = new GoogleAuthProvider();
+          provider.setCustomParameters({ prompt: 'select_account' });
+          let cred;
+          try {
+            cred = await signInWithPopup(authInstance, provider);
+          } catch (err) {
+            const code = (err && err.code) || '';
+            if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+              const cancelErr = new Error('Google sign-in popup was closed before completing.');
+              cancelErr.code = 'CANCELLED';
+              throw cancelErr;
+            }
+            if (code === 'auth/popup-blocked') {
+              throw new Error('Popup was blocked by your browser. Allow popups for this site and try again.');
+            }
+            if (code === 'auth/unauthorized-domain') {
+              throw new Error('This domain is not yet authorized for Google Sign-In in Firebase Authentication settings.');
+            }
+            if (code === 'auth/operation-not-allowed') {
+              throw new Error('Google Sign-In is not enabled in Firebase Authentication yet.');
+            }
+            throw new Error((err && err.message) || 'Google sign-in failed. Please try again.');
+          }
+
+          const gUser = cred && cred.user;
+          const email = normalizeUsername(gUser && gUser.email);
+          if (!gUser || !EMAIL_USERNAME_REGEX.test(email)) {
+            await firebaseSignOut(authInstance).catch(() => {});
+            throw new Error('Google did not return a valid email address for this account.');
+          }
+
+          const database = await ensureDb();
+          const bundle = await deriveGoogleKeyBundle(gUser.uid, email);
+          const userRef = doc(database, 'users', email);
+          const path = `users/${email}`;
+          try {
+            const snap = await getDoc(userRef);
+            let storedUser = null;
+            if (!snap.exists()) {
+              await setDoc(userRef, {
+                username: email,
+                accountType: 'google',
+                googleUid: gUser.uid,
+                authPublicKey: {
+                  kty: 'EC',
+                  crv: 'P-256',
+                  x: bundle.authPublicKey.x,
+                  y: bundle.authPublicKey.y,
+                },
+                encPublicKey: {
+                  kty: 'EC',
+                  crv: 'P-256',
+                  x: bundle.encPublicKey.x,
+                  y: bundle.encPublicKey.y,
+                },
+                keyFingerprint: bundle.keyFingerprint,
+                createdAt: serverTimestamp(),
+              });
+              storedUser = {
+                username: email,
+                accountType: 'google',
+                googleUid: gUser.uid,
+                authPublicKey: bundle.authPublicKey,
+                encPublicKey: bundle.encPublicKey,
+                keyFingerprint: bundle.keyFingerprint,
+                createdAt: new Date().toISOString(),
+              };
+            } else {
+              storedUser = snap.data();
+              if (!isGoogleAccount(storedUser)) {
+                await firebaseSignOut(authInstance).catch(() => {});
+                throw new Error('This email is not registered as a Google account.');
+              }
+              if (storedUser.googleUid && storedUser.googleUid !== gUser.uid) {
+                await firebaseSignOut(authInstance).catch(() => {});
+                throw new Error('This Google email is linked to a different Google UID.');
+              }
+            }
+            return { user: storedUser, bundle, googleUser: gUser };
+          } catch (err) {
+            if (err && typeof err.message === 'string' && (err.message.includes('Google') || err.message.includes('email'))) {
+              throw err;
+            }
+            handleFirestoreError(err, OperationType.WRITE, path);
+          }
+        },
+
+        async deleteAccount(userObj, clientId) {
+          const u = normalizeUsername(userObj && userObj.username);
+          if (!u) throw new Error('No active account to delete.');
+          const database = await ensureDb();
+          const path = `users/${u}`;
+          try {
+            if (clientId) {
+              await fb.releaseSessionLock(u, clientId);
+            }
+            await deleteDoc(doc(database, 'users', u));
+          } catch (err) {
+            handleFirestoreError(err, OperationType.DELETE, path);
+          }
+
+          if (isGoogleAccount(userObj) && auth && auth.currentUser) {
+            try {
+              await deleteUser(auth.currentUser);
+            } catch {
+              await firebaseSignOut(auth).catch(() => {});
+            }
+          } else if (auth && auth.currentUser) {
+            await firebaseSignOut(auth).catch(() => {});
+          }
+        },
       };
 
       // ---------- Single-Client Lease & Local Encrypted Vault (IndexedDB) ----------
@@ -1628,6 +1957,8 @@
             JSON.stringify({
               user: {
                 username: userObj.username,
+                accountType: userObj.accountType || '',
+                googleUid: userObj.googleUid || '',
                 authPublicKey: userObj.authPublicKey,
                 encPublicKey: userObj.encPublicKey,
                 keyFingerprint: userObj.keyFingerprint,
@@ -1651,7 +1982,7 @@
           if (
             !parsed ||
             !parsed.user ||
-            !USERNAME_REGEX.test(parsed.user.username || '') ||
+            !isValidActorUsername(parsed.user.username || '') ||
             !parsed.user.authPublicKey ||
             !parsed.user.encPublicKey ||
             !parsed.user.keyFingerprint
@@ -1902,6 +2233,7 @@
         signinError: '',
         signinNotice: '',
         signingIn: false,
+        googleSigningIn: false,
 
         user: null,
         keyBundle: null,
@@ -1951,6 +2283,9 @@
         settingsCopiedKey: false,
         settingsGenerating: false,
         settingsSaving: false,
+        deleteConfirmChecked: false,
+        deletingAccount: false,
+        deleteAccountError: '',
         msgDetailsId: null,
         msgDetailsRefreshing: false,
         msgDetailsError: '',
@@ -2070,6 +2405,9 @@
         state.settingsCopiedKey = false;
         state.settingsGenerating = false;
         state.settingsSaving = false;
+        state.deleteConfirmChecked = false;
+        state.deletingAccount = false;
+        state.deleteAccountError = '';
         render();
       }
 
@@ -2085,6 +2423,9 @@
         state.settingsDownloaded = false;
         state.settingsConfirmedSaved = false;
         state.settingsCopiedKey = false;
+        state.deleteConfirmChecked = false;
+        state.deletingAccount = false;
+        state.deleteAccountError = '';
         render();
         syncSettingsTimer();
         try {
@@ -2254,9 +2595,16 @@
         document.title = total > 0 ? `(${total}) ${BASE_TITLE}` : BASE_TITLE;
       }
 
-      function showIncomingToast(convId, senderUsername, previewText, groupName) {
+      function showIncomingToast(convId, senderUsername, previewText, groupName, senderIsGoogle, convIsPink) {
         clearTimeout(toastTimer);
-        state.toast = { convId, senderUsername, previewText, groupName: groupName || '' };
+        state.toast = {
+          convId,
+          senderUsername,
+          previewText,
+          groupName: groupName || '',
+          senderIsGoogle: Boolean(senderIsGoogle),
+          convIsPink: Boolean(convIsPink),
+        };
         toastTimer = setTimeout(() => {
           state.toast = null;
           render();
@@ -2372,7 +2720,10 @@
       function formatPreviewText(conv, decMsg) {
         const body = decMsg.decryptionError ? 'Could not decrypt message' : decMsg.plaintext;
         if (conv.type === 'group') {
-          const prefix = state.user && decMsg.senderUsername === state.user.username ? 'You: ' : `@${decMsg.senderUsername}: `;
+          const prefix =
+            state.user && decMsg.senderUsername === state.user.username
+              ? 'You: '
+              : `${formatHandle(decMsg.senderUsername)}: `;
           return `${prefix}${body}`;
         }
         return body;
@@ -2493,8 +2844,8 @@
                 list.push({
                   id: docSnap.id,
                   type: 'direct',
-                  name: `@${peer.username}`,
-                  title: `@${peer.username}`,
+                  name: formatHandle(peer.username),
+                  title: formatHandle(peer.username),
                   peer,
                   members: [state.user, peer],
                   peersMap,
@@ -2548,11 +2899,14 @@
                     const previewText = dec.decryptionError ? 'Could not decrypt message' : dec.plaintext;
                     state.unreadCounts[conv.id] = (state.unreadCounts[conv.id] || 0) + 1;
                     syncDocumentTitle();
+                    const senderRec = conv.peersMap && conv.peersMap[latestIncoming.senderUsername];
                     showIncomingToast(
                       conv.id,
                       latestIncoming.senderUsername,
                       previewText,
                       isGroup ? conv.name : '',
+                      isGoogleAccount(senderRec || latestIncoming.senderUsername),
+                      convHasGoogleAccount(conv),
                     );
                   }
                   render();
@@ -2709,6 +3063,10 @@
         inFlightMsgRecipients.clear();
         state.settingsGenKey = '';
         state.settingsPendingBundle = null;
+        state.deleteConfirmChecked = false;
+        state.deletingAccount = false;
+        state.deleteAccountError = '';
+        state.googleSigningIn = false;
         stopSettingsTimer();
         state.newChatMode = 'direct';
         state.groupName = '';
@@ -2733,6 +3091,9 @@
 
         if (prevUser && prevClient) {
           fb.releaseSessionLock(prevUser, prevClient);
+        }
+        if (auth && auth.currentUser) {
+          firebaseSignOut(auth).catch(() => {});
         }
         await wipeAllLocalData();
       }
@@ -2866,12 +3227,12 @@
               { className: 'empty-mini' },
               h('p', {
                 text: state.searchQuery.trim()
-                  ? `No users matching "@${state.searchQuery.trim()}"`
+                  ? `No users matching "${state.searchQuery.trim()}"`
                   : 'No other accounts yet',
               }),
               h('span', {
                 text: state.searchQuery.trim()
-                  ? 'Double-check the exact username spelling.'
+                  ? 'Double-check the exact username or email spelling.'
                   : 'Create another account in another tab or device to start chatting.',
               }),
             ),
@@ -2886,6 +3247,7 @@
         for (const u of state.searchResults) {
           const isPicked = selectedNames.has(u.username);
           const isDisabled = isGroupMode && !isPicked && isFull;
+          const uIsGoogle = isGoogleAccount(u);
           box.appendChild(
             h(
               'button',
@@ -2911,8 +3273,8 @@
                       state.conversations.unshift({
                         id,
                         type: 'direct',
-                        name: `@${peer.username}`,
-                        title: `@${peer.username}`,
+                        name: formatHandle(peer.username),
+                        title: formatHandle(peer.username),
                         peer,
                         members: [state.user, peer],
                         peersMap: { [state.user.username]: state.user, [peer.username]: peer },
@@ -2931,11 +3293,22 @@
               h(
                 'div',
                 { className: 'conv-body' },
-                h('div', { className: 'conv-top' }, h('span', { className: 'conv-name', text: `@${u.username}` })),
+                h(
+                  'div',
+                  { className: 'conv-top' },
+                  h(
+                    'div',
+                    { className: 'name-with-badge' },
+                    h('span', { className: 'conv-name', text: formatHandle(u.username) }),
+                    uIsGoogle ? googleBadgeEl() : null,
+                  ),
+                ),
                 h('p', {
                   className: 'conv-preview mono tabular',
                   style: 'font-size:11px;margin-top:2px;',
-                  text: formatFpShort(u.keyFingerprint),
+                  text: uIsGoogle
+                    ? `Pink chat · ${formatFpShort(u.keyFingerprint)}`
+                    : `Green chat · ${formatFpShort(u.keyFingerprint)}`,
                 }),
               ),
               isGroupMode
@@ -3110,6 +3483,55 @@
                   h('span', { text: state.generating ? 'Generating 10,000-character key...' : 'Generate private key' }),
                   state.generating ? null : iconEl('arrow'),
                 ),
+                h('div', { className: 'auth-divider' }, h('span', { text: 'or' })),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'btn-google',
+                    disabled: state.googleSigningIn || state.generating,
+                    onClick: async () => {
+                      if (state.googleSigningIn) return;
+                      state.regError = '';
+                      state.signinError = '';
+                      state.googleSigningIn = true;
+                      render();
+                      try {
+                        const { user: gStored, bundle } = await fb.signInWithGoogle();
+                        const myClientId = createClientMsgId();
+                        await fb.acquireSessionLock(gStored.username, myClientId);
+                        activeClientId = myClientId;
+                        lastPingSuccessAt = Date.now();
+                        lastPingFailedAt = 0;
+                        saveLockMarker(gStored, myClientId, '');
+                        state.locked = false;
+                        state.lockedUser = null;
+                        state.lockReason = '';
+                        state.user = gStored;
+                        state.keyBundle = bundle;
+                        state.loadingConversations = true;
+                        render();
+                        startSessionMonitor(gStored.username, myClientId);
+                        subscribeConversations();
+                      } catch (err) {
+                        if (err && err.code === 'CANCELLED') {
+                          state.regError = '';
+                        } else {
+                          state.regError = (err && err.message) || 'Google sign-in failed. Please try again.';
+                        }
+                      } finally {
+                        state.googleSigningIn = false;
+                        render();
+                      }
+                    },
+                  },
+                  state.googleSigningIn ? iconEl('spinner') : googleLogoEl(),
+                  h('span', { text: state.googleSigningIn ? 'Connecting Google account...' : 'Continue with Google' }),
+                ),
+                h('p', {
+                  className: 'google-auth-note',
+                  text: 'Google accounts use your email as your username and are labeled "Google account" throughout Keylock. Because they do not use a 10,000-character private key, any chat including a Google account appears in pink (lower security). Normal-only chats appear in green.',
+                }),
               ),
             );
             setTimeout(renderAuthStatusOnly, 0);
@@ -3397,7 +3819,9 @@
                   const u = normalizeUsername(state.signinUsername);
                   const clean = normalizeKey(state.signinKey);
                   if (!USERNAME_REGEX.test(u)) {
-                    state.signinError = 'Enter a valid username.';
+                    state.signinError = u.includes('@')
+                      ? 'Email usernames are Google accounts. Use the "Continue with Google" button below.'
+                      : 'Enter a valid username.';
                     render();
                     return;
                   }
@@ -3412,6 +3836,10 @@
                     const storedUser = await fb.fetchUserForSignIn(u);
                     if (!storedUser) {
                       state.signinError = 'No account found with that username.';
+                      return;
+                    }
+                    if (isGoogleAccount(storedUser)) {
+                      state.signinError = 'This is a Google account. Use the "Continue with Google" button below.';
                       return;
                     }
                     const bundle = await deriveKeyBundle(u, clean);
@@ -3517,11 +3945,62 @@
                   type: 'submit',
                   className: 'btn btn-primary btn-full',
                   style: 'margin-top:24px;',
-                  disabled: state.signingIn || !state.signinUsername.trim() || cleanedLen === 0,
+                  disabled: state.signingIn || state.googleSigningIn || !state.signinUsername.trim() || cleanedLen === 0,
                 },
                 iconEl(state.signingIn ? 'spinner' : 'lock'),
                 h('span', { text: state.signingIn ? 'Validating private key...' : 'Sign in' }),
               ),
+              h('div', { className: 'auth-divider' }, h('span', { text: 'or' })),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'btn-google',
+                  disabled: state.googleSigningIn || state.signingIn,
+                  onClick: async () => {
+                    if (state.googleSigningIn) return;
+                    state.signinError = '';
+                    state.signinNotice = '';
+                    state.googleSigningIn = true;
+                    render();
+                    try {
+                      const { user: gStored, bundle } = await fb.signInWithGoogle();
+                      const myClientId = createClientMsgId();
+                      await fb.acquireSessionLock(gStored.username, myClientId);
+                      activeClientId = myClientId;
+                      lastPingSuccessAt = Date.now();
+                      lastPingFailedAt = 0;
+                      saveLockMarker(gStored, myClientId, '');
+                      state.locked = false;
+                      state.lockedUser = null;
+                      state.lockReason = '';
+                      state.signinKey = '';
+                      state.uploadedFileName = '';
+                      state.user = gStored;
+                      state.keyBundle = bundle;
+                      state.loadingConversations = true;
+                      render();
+                      startSessionMonitor(gStored.username, myClientId);
+                      subscribeConversations();
+                    } catch (err) {
+                      if (err && err.code === 'CANCELLED') {
+                        state.signinError = '';
+                      } else {
+                        state.signinError = (err && err.message) || 'Google sign-in failed. Please try again.';
+                      }
+                    } finally {
+                      state.googleSigningIn = false;
+                      render();
+                    }
+                  },
+                },
+                state.googleSigningIn ? iconEl('spinner') : googleLogoEl(),
+                h('span', { text: state.googleSigningIn ? 'Connecting Google account...' : 'Continue with Google' }),
+              ),
+              h('p', {
+                className: 'google-auth-note',
+                text: 'Google accounts use your email as your username and are labeled "Google account". Chats containing any Google account are shown in pink (lower security); chats with normal 10k-key users only are shown in green.',
+              }),
             ),
           );
         }
@@ -3638,12 +4117,14 @@
             const isSelected = conv.id === state.activeConvId;
             const unread = state.unreadCounts[conv.id] || 0;
             const isGroup = conv.type === 'group';
+            const hasGoogle = convHasGoogleAccount(conv);
+            const toneClass = hasGoogle ? 'tone-pink' : 'tone-green';
             convList.appendChild(
               h(
                 'button',
                 {
                   type: 'button',
-                  className: `conv-item ${isSelected ? 'active' : ''}`,
+                  className: `conv-item ${isSelected ? `active ${toneClass}` : ''}`,
                   onClick: () => openConversationById(conv.id),
                 },
                 createConvAvatar(conv, 'md'),
@@ -3653,7 +4134,13 @@
                   h(
                     'div',
                     { className: 'conv-top' },
-                    h('span', { className: 'conv-name', text: conv.title }),
+                    h(
+                      'div',
+                      { className: 'name-with-badge' },
+                      h('span', { className: `tone-dot ${hasGoogle ? 'pink' : 'green'}`, 'aria-hidden': 'true' }),
+                      h('span', { className: 'conv-name', text: conv.title }),
+                      hasGoogle ? googleBadgeEl() : null,
+                    ),
                     h('span', { className: 'conv-time tabular', text: formatSidebarTime(conv.lastMessageAt) }),
                   ),
                   h(
@@ -3731,8 +4218,17 @@
               h(
                 'div',
                 { style: 'min-width:0;' },
-                h('p', { className: 'account-name', text: `@${state.user.username}` }),
-                h('p', { className: 'account-fp mono tabular', text: formatFpShort(state.user.keyFingerprint) }),
+                h(
+                  'div',
+                  { className: 'name-with-badge' },
+                  h('p', { className: 'account-name', text: formatHandle(state.user.username) }),
+                ),
+                h(
+                  'div',
+                  { style: 'display:flex;align-items:center;gap:6px;margin-top:2px;flex-wrap:wrap;' },
+                  isGoogleAccount(state.user) ? googleBadgeEl() : null,
+                  h('p', { className: 'account-fp mono tabular', style: 'margin:0;', text: formatFpShort(state.user.keyFingerprint) }),
+                ),
               ),
             ),
             h(
@@ -3799,6 +4295,8 @@
           );
         } else {
           const isGroup = activeConv.type === 'group';
+          const activeHasGoogle = convHasGoogleAccount(activeConv);
+          const msgTone = activeHasGoogle ? 'tone-pink' : 'tone-green';
           const msgInner = h('div', { className: 'messages-inner' });
           if (state.loadingMessages) {
             msgInner.appendChild(h('div', { className: 'empty-mini' }, iconEl('spinner')));
@@ -3810,12 +4308,14 @@
                 h('p', {
                   text: isGroup
                     ? `Encrypted group: ${activeConv.name}`
-                    : `Encrypted channel with @${activeConv.peer.username}`,
+                    : `Encrypted channel with ${formatHandle(activeConv.peer.username)}`,
                 }),
                 h('span', {
-                  text: isGroup
-                    ? `Messages are encrypted separately for each of the ${activeConv.members.length} members using ECDH P-256 and AES-256-GCM before relaying through Firebase.`
-                    : 'Messages are encrypted locally with ECDH P-256 and AES-256-GCM before being stored in Firebase Firestore.',
+                  text: activeHasGoogle
+                    ? 'This chat includes a Google account, so message boxes are pink (lower security than standard 10,000-character key accounts).'
+                    : isGroup
+                      ? `Normal accounts only — message boxes are green. Encrypted separately for each of the ${activeConv.members.length} members.`
+                      : 'Normal accounts only — message boxes are green. Encrypted locally with ECDH P-256 and AES-256-GCM.',
                 }),
               ),
             );
@@ -3828,6 +4328,8 @@
                 prevDate = heading;
               }
               const isMine = msg.senderUsername === state.user.username;
+              const senderRec = activeConv.peersMap && activeConv.peersMap[msg.senderUsername];
+              const senderIsGoogle = isGoogleAccount(senderRec || msg.senderUsername);
               msgInner.appendChild(
                 h(
                   'div',
@@ -3835,7 +4337,7 @@
                   h(
                     'div',
                     {
-                      className: `bubble ${msg.decryptionError ? 'error' : isMine ? 'mine' : 'theirs'} ${isMine ? 'clickable' : ''}`,
+                      className: `bubble ${msg.decryptionError ? 'error' : `${isMine ? 'mine' : 'theirs'} ${msgTone}`} ${isMine ? 'clickable' : ''}`,
                       title: isMine ? 'Click for delivery details' : null,
                       role: isMine ? 'button' : null,
                       tabindex: isMine ? '0' : null,
@@ -3860,7 +4362,12 @@
                         : null,
                     },
                     isGroup && !isMine
-                      ? h('p', { className: 'bubble-sender', text: `@${msg.senderUsername}` })
+                      ? h(
+                          'div',
+                          { className: 'bubble-sender-row' },
+                          h('p', { className: `bubble-sender ${msgTone}`, text: formatHandle(msg.senderUsername) }),
+                          senderIsGoogle ? googleBadgeEl() : null,
+                        )
                       : null,
                     h('p', { className: 'bubble-text', text: msg.decryptionError || msg.plaintext }),
                     state.inspectCiphertext
@@ -4037,12 +4544,21 @@
                   h(
                     'div',
                     { style: 'min-width:0;' },
-                    h('p', { className: 'conv-name', text: activeConv.title }),
+                    h(
+                      'div',
+                      { className: 'name-with-badge' },
+                      h('p', { className: 'conv-name', text: activeConv.title }),
+                      activeHasGoogle ? googleBadgeEl() : null,
+                    ),
                     h('p', {
                       className: 'conv-preview',
-                      text: isGroup
-                        ? `${activeConv.members.length} members · End-to-end encrypted`
-                        : 'End-to-end encrypted · Firebase live sync',
+                      text: activeHasGoogle
+                        ? isGroup
+                          ? `${activeConv.members.length} members · Includes Google account · Lower security (pink)`
+                          : 'Includes Google account · Lower security (pink)'
+                        : isGroup
+                          ? `${activeConv.members.length} members · Normal accounts only (green)`
+                          : 'Normal accounts only · End-to-end encrypted (green)',
                     }),
                   ),
                 ),
@@ -4088,7 +4604,7 @@
                     maxlength: String(MAX_MESSAGE_CHARS),
                     placeholder: isGroup
                       ? `Message ${activeConv.name}...`
-                      : `Message @${activeConv.peer.username}...`,
+                      : `Message ${formatHandle(activeConv.peer.username)}...`,
                     value: state.draft,
                     onInput: (e) => {
                       state.draft = e.target.value;
@@ -4163,7 +4679,12 @@
                       h(
                         'div',
                         { style: 'min-width:0;' },
-                        h('p', { className: 'conv-name', style: 'font-size:16px;', text: activeConv.title }),
+                        h(
+                          'div',
+                          { className: 'name-with-badge' },
+                          h('p', { className: 'conv-name', style: 'font-size:16px;', text: activeConv.title }),
+                          activeHasGoogle ? googleBadgeEl() : null,
+                        ),
                         h('p', {
                           className: 'conv-preview',
                           text: isGroup
@@ -4171,6 +4692,16 @@
                             : 'End-to-end encrypted',
                         }),
                       ),
+                    ),
+                    h(
+                      'div',
+                      { className: `security-tone-note ${activeHasGoogle ? 'pink' : 'green'}` },
+                      iconEl(activeHasGoogle ? 'alert' : 'shield'),
+                      h('span', {
+                        text: activeHasGoogle
+                          ? 'Pink chat (lower security): At least one member uses a Google account instead of a 10,000-character private key.'
+                          : 'Green chat (higher security): Every member uses a standard 10,000-character private key account.',
+                      }),
                     ),
                     h(
                       'div',
@@ -4186,7 +4717,7 @@
                         style: 'font-size:12px;',
                         text: isGroup
                           ? 'Compare this code with everyone in the group to confirm all public keys match.'
-                          : `Compare this code with @${activeConv.peer.username} out of band to confirm both public keys match.`,
+                          : `Compare this code with ${formatHandle(activeConv.peer.username)} out of band to confirm both public keys match.`,
                       }),
                       h('div', { className: 'fp-box tabular', text: state.safetyNumber }),
                     ),
@@ -4223,11 +4754,16 @@
                                     'div',
                                     { className: 'group-member-id' },
                                     createAvatar(m.username, 'sm'),
-                                    h('span', {
-                                      className: 'conv-name',
-                                      style: 'font-size:13px;',
-                                      text: m.username === state.user.username ? `@${m.username} (you)` : `@${m.username}`,
-                                    }),
+                                    h(
+                                      'div',
+                                      { className: 'name-with-badge' },
+                                      h('span', {
+                                        className: 'conv-name',
+                                        style: 'font-size:13px;',
+                                        text: m.username === state.user.username ? `${formatHandle(m.username)} (you)` : formatHandle(m.username),
+                                      }),
+                                      isGoogleAccount(m) ? googleBadgeEl() : null,
+                                    ),
                                   ),
                                   copyBtn(`member-${m.username}`, m.keyFingerprint),
                                 ),
@@ -4423,17 +4959,23 @@
                     ? h(
                         'div',
                         { className: 'group-chips' },
-                        h('span', { className: 'member-chip self', text: `@${state.user.username} (you)` }),
+                        h(
+                          'span',
+                          { className: `member-chip self ${isGoogleAccount(state.user) ? 'google' : ''}` },
+                          h('span', { text: `${formatHandle(state.user.username)} (you)` }),
+                          isGoogleAccount(state.user) ? googleBadgeEl() : null,
+                        ),
                         ...state.groupSelected.map((m) =>
                           h(
                             'span',
-                            { className: 'member-chip' },
-                            h('span', { text: `@${m.username}` }),
+                            { className: `member-chip ${isGoogleAccount(m) ? 'google' : ''}` },
+                            h('span', { text: formatHandle(m.username) }),
+                            isGoogleAccount(m) ? googleBadgeEl() : null,
                             h(
                               'button',
                               {
                                 type: 'button',
-                                'aria-label': `Remove @${m.username}`,
+                                'aria-label': `Remove ${formatHandle(m.username)}`,
                                 onClick: () => {
                                   state.groupSelected = state.groupSelected.filter((x) => x.username !== m.username);
                                   state.groupError = '';
@@ -4445,6 +4987,12 @@
                           ),
                         ),
                       )
+                    : null,
+                  isGroupMode && (isGoogleAccount(state.user) || state.groupSelected.some((m) => isGoogleAccount(m)))
+                    ? h('p', {
+                        className: 'google-auth-note',
+                        text: 'This group includes a Google account, so message boxes will be pink (lower security).',
+                      })
                     : null,
                   h(
                     'div',
@@ -4506,7 +5054,7 @@
             state.settingsShowFullKey = false;
             render();
             try {
-              const newKey = generate10kKey();
+              const newKey = generateMasterPrivateKey();
               const bundle = await deriveKeyBundle(state.user.username, newKey);
               state.settingsGenKey = newKey;
               state.settingsPendingBundle = bundle;
@@ -4628,8 +5176,18 @@
                     h(
                       'div',
                       { style: 'min-width:0;flex:1;' },
-                      h('p', { className: 'conv-name', style: 'font-size:15px;', text: `@${state.user.username}` }),
-                      h('p', { className: 'conv-preview', text: `Last key change: ${lastRotatedText}` }),
+                      h(
+                        'div',
+                        { className: 'name-with-badge' },
+                        h('p', { className: 'conv-name', style: 'font-size:15px;', text: formatHandle(state.user.username) }),
+                        isGoogleAccount(state.user) ? googleBadgeEl() : null,
+                      ),
+                      h('p', {
+                        className: 'conv-preview',
+                        text: isGoogleAccount(state.user)
+                          ? 'Signed in via Google · Lower security (pink chats)'
+                          : `Last key change: ${lastRotatedText}`,
+                      }),
                     ),
                   ),
                   h(
@@ -4637,7 +5195,20 @@
                     { className: 'fp-box tabular', style: 'margin-top:12px;' },
                     formatFpFull(state.user.keyFingerprint),
                   ),
-                  h(
+                  isGoogleAccount(state.user)
+                    ? h(
+                        'div',
+                        { className: 'settings-section' },
+                        h(
+                          'div',
+                          { className: 'security-tone-note pink', style: 'margin-top:0;' },
+                          iconEl('alert'),
+                          h('span', {
+                            text: 'This is a Google account using your email address as your username. Because access relies on Google Sign-In instead of a 10,000-character private key, all chats you join appear in pink (lower security) and manual key rotation is not available.',
+                          }),
+                        ),
+                      )
+                    : h(
                     'div',
                     { className: 'settings-section' },
                     h('p', { style: 'margin:0;font-size:14px;font-weight:600;color:var(--ink);', text: 'Change 10,000-character private key' }),
@@ -4814,6 +5385,74 @@
                           ),
                         ),
                   ),
+                  h(
+                    'div',
+                    { className: 'danger-zone' },
+                    h('p', { style: 'margin:0;font-size:14px;font-weight:600;color:#fca5a5;', text: 'Delete account' }),
+                    h('p', {
+                      className: 'card-desc',
+                      style: 'font-size:12px;margin-top:4px;',
+                      text: 'Permanently remove your account from Firebase, release your session lock immediately, and wipe all cookies and locally stored encrypted messages from this browser.',
+                    }),
+                    h(
+                      'div',
+                      { className: 'danger-zone-box' },
+                      h(
+                        'label',
+                        { className: 'checkbox-row', style: 'margin-top:0;' },
+                        h('input', {
+                          type: 'checkbox',
+                          checked: state.deleteConfirmChecked,
+                          disabled: state.deletingAccount,
+                          onChange: (e) => {
+                            state.deleteConfirmChecked = Boolean(e.target.checked);
+                            state.deleteAccountError = '';
+                            render();
+                            syncSettingsTimer();
+                          },
+                        }),
+                        h('span', {
+                          text: `I understand that ${formatHandle(state.user.username)} and all local messages will be permanently deleted.`,
+                        }),
+                      ),
+                      state.deleteAccountError
+                        ? h('p', { className: 'helper helper-err', role: 'alert', style: 'margin-top:8px;', text: state.deleteAccountError })
+                        : null,
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'btn-danger-solid',
+                          style: 'margin-top:12px;',
+                          disabled: !state.deleteConfirmChecked || state.deletingAccount,
+                          onClick: async () => {
+                            if (!state.deleteConfirmChecked || state.deletingAccount || !state.user) return;
+                            state.deletingAccount = true;
+                            state.deleteAccountError = '';
+                            render();
+                            try {
+                              const deletedName = formatHandle(state.user.username);
+                              await fb.deleteAccount(state.user, activeClientId);
+                              activeClientId = '';
+                              await signOut(`Account ${deletedName} was permanently deleted.`);
+                            } catch (err) {
+                              state.deletingAccount = false;
+                              state.deleteAccountError =
+                                (err && err.message && !err.message.startsWith('{')
+                                  ? err.message
+                                  : 'Could not delete account in Firebase. Please sign in again and retry.');
+                              render();
+                              syncSettingsTimer();
+                            }
+                          },
+                        },
+                        state.deletingAccount ? iconEl('spinner') : iconEl('alert'),
+                        h('span', {
+                          text: state.deletingAccount ? 'Deleting account...' : 'Permanently delete account',
+                        }),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -4939,7 +5578,12 @@
                                 'div',
                                 { className: 'group-member-id' },
                                 createAvatar(rec.username, 'sm'),
-                                h('span', { className: 'conv-name', style: 'font-size:13px;', text: `@${rec.username}` }),
+                                h(
+                                  'div',
+                                  { className: 'name-with-badge' },
+                                  h('span', { className: 'conv-name', style: 'font-size:13px;', text: formatHandle(rec.username) }),
+                                  isGoogleAccount(rec) ? googleBadgeEl() : null,
+                                ),
                               ),
                               !isLoaded
                                 ? h('span', { className: 'status-pill checking', text: 'Checking...' })
@@ -5001,7 +5645,7 @@
               'button',
               {
                 type: 'button',
-                className: 'incoming-toast',
+                className: `incoming-toast ${t.convIsPink ? 'tone-pink' : ''}`,
                 onClick: () => {
                   clearTimeout(toastTimer);
                   state.toast = null;
@@ -5012,10 +5656,18 @@
               h(
                 'div',
                 { className: 'toast-body' },
-                h('p', {
-                  className: 'toast-title',
-                  text: t.groupName ? `${t.groupName} · @${t.senderUsername}` : `New message from @${t.senderUsername}`,
-                }),
+                h(
+                  'div',
+                  { className: 'name-with-badge' },
+                  h('p', {
+                    className: 'toast-title',
+                    style: 'margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;',
+                    text: t.groupName
+                      ? `${t.groupName} · ${formatHandle(t.senderUsername)}`
+                      : `New message from ${formatHandle(t.senderUsername)}`,
+                  }),
+                  t.senderIsGoogle ? googleBadgeEl() : null,
+                ),
                 h('p', { className: 'toast-text', text: t.previewText }),
               ),
             ),
@@ -5029,6 +5681,7 @@
       function renderLockedScreen() {
         const lu = state.lockedUser;
         const u = lu ? lu.username : '';
+        const lockedIsGoogle = isGoogleAccount(lu);
         const readUnlockFile = (file) => {
           if (!file) return;
           const reader = new FileReader();
@@ -5074,8 +5727,55 @@
           }),
         );
 
+        const handleGoogleUnlock = async () => {
+          if (state.unlocking || !lu) return;
+          state.unlockError = '';
+          state.unlocking = true;
+          render();
+          try {
+            const { user: gStored, bundle, googleUser } = await fb.signInWithGoogle();
+            if (normalizeUsername(gStored.username) !== normalizeUsername(u) || (lu.googleUid && googleUser.uid !== lu.googleUid)) {
+              state.unlockError = `Please select the locked Google account (${formatHandle(u)}).`;
+              return;
+            }
+            const unlockClientId = activeClientId || createClientMsgId();
+            await fb.acquireSessionLock(u, unlockClientId);
+            activeClientId = unlockClientId;
+            lastPingSuccessAt = Date.now();
+            lastPingFailedAt = 0;
+            saveLockMarker(gStored, unlockClientId, '');
+            state.locked = false;
+            state.lockedUser = null;
+            state.lockReason = '';
+            state.unlockKey = '';
+            state.unlockFileName = '';
+            state.user = gStored;
+            state.keyBundle = bundle;
+            state.loadingConversations = true;
+            state.activeConvId = null;
+            render();
+            startSessionMonitor(u, unlockClientId);
+            subscribeConversations();
+          } catch (err) {
+            if (err && err.code === 'CANCELLED') {
+              state.unlockError = '';
+            } else if (err && err.code === 'SESSION_ACTIVE') {
+              state.unlockError = err.message;
+            } else {
+              state.unlockError = (err && err.message) || 'Could not unlock Google account session right now.';
+            }
+          } finally {
+            state.unlocking = false;
+            render();
+          }
+        };
+
         const handleUnlock = async (e) => {
           e.preventDefault();
+          if (lockedIsGoogle) {
+            handleGoogleUnlock();
+            return;
+          }
           if (state.unlocking || !lu) return;
           state.unlockError = '';
           const clean = String(state.unlockKey || '').replace(/\s+/g, '');
@@ -5157,61 +5857,79 @@
               h(
                 'div',
                 { style: 'min-width:0;' },
-                h('p', { className: 'account-name', text: `@${u}` }),
+                h(
+                  'div',
+                  { className: 'name-with-badge' },
+                  h('p', { className: 'account-name', text: formatHandle(u) }),
+                  lockedIsGoogle ? googleBadgeEl() : null,
+                ),
                 h('p', { className: 'account-fp mono tabular', text: lu ? formatFpShort(lu.keyFingerprint) : '' }),
               ),
             ),
-            h(
-              'div',
-              { className: 'field', style: 'margin-top:16px;' },
-              h(
-                'div',
-                { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;' },
-                h('label', { className: 'label', style: 'margin:0;', text: 'Unlock with private key' }),
-                h(
+            lockedIsGoogle
+              ? h('p', {
+                  className: 'google-auth-note',
+                  style: 'margin-top:14px;',
+                  text: 'Re-authenticate with your Google account to unlock this session. Your encrypted local messages are still preserved.',
+                })
+              : h(
                   'div',
-                  { className: 'mini-tabs' },
-                  h('button', {
-                    type: 'button',
-                    className: `mini-tab ${state.unlockMode === 'file' ? 'active' : ''}`,
-                    text: 'File',
-                    onClick: () => { state.unlockMode = 'file'; render(); },
-                  }),
-                  h('button', {
-                    type: 'button',
-                    className: `mini-tab ${state.unlockMode === 'paste' ? 'active' : ''}`,
-                    text: 'Paste',
-                    onClick: () => { state.unlockMode = 'paste'; render(); },
-                  }),
+                  { className: 'field', style: 'margin-top:16px;' },
+                  h(
+                    'div',
+                    { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;' },
+                    h('label', { className: 'label', style: 'margin:0;', text: 'Unlock with private key' }),
+                    h(
+                      'div',
+                      { className: 'mini-tabs' },
+                      h('button', {
+                        type: 'button',
+                        className: `mini-tab ${state.unlockMode === 'file' ? 'active' : ''}`,
+                        text: 'File',
+                        onClick: () => { state.unlockMode = 'file'; render(); },
+                      }),
+                      h('button', {
+                        type: 'button',
+                        className: `mini-tab ${state.unlockMode === 'paste' ? 'active' : ''}`,
+                        text: 'Paste',
+                        onClick: () => { state.unlockMode = 'paste'; render(); },
+                      }),
+                    ),
+                  ),
+                  state.unlockMode === 'file'
+                    ? dropzone
+                    : h('textarea', {
+                        id: 'unlock-key-input',
+                        className: 'input mono',
+                        rows: '4',
+                        style: 'margin-top:8px;font-size:11px;',
+                        placeholder: 'Paste your 10,000-character private key...',
+                        value: state.unlockKey,
+                        onInput: (e) => {
+                          state.unlockKey = e.target.value;
+                          state.unlockError = '';
+                        },
+                      }),
                 ),
-              ),
-              state.unlockMode === 'file'
-                ? dropzone
-                : h('textarea', {
-                    id: 'unlock-key-input',
-                    className: 'input mono',
-                    rows: '4',
-                    style: 'margin-top:8px;font-size:11px;',
-                    placeholder: 'Paste your 10,000-character private key...',
-                    value: state.unlockKey,
-                    onInput: (e) => {
-                      state.unlockKey = e.target.value;
-                      state.unlockError = '';
-                    },
-                  }),
-            ),
             state.unlockError
               ? h('p', { className: 'helper helper-err', role: 'alert', style: 'margin-top:10px;', text: state.unlockError })
               : null,
             h(
               'div',
               { className: 'lock-actions' },
-              h(
-                'button',
-                { type: 'submit', className: 'btn btn-primary', style: 'width:100%;', disabled: state.unlocking },
-                state.unlocking ? iconEl('spinner') : iconEl('key'),
-                h('span', { text: state.unlocking ? 'Unlocking session...' : 'Unlock session' }),
-              ),
+              lockedIsGoogle
+                ? h(
+                    'button',
+                    { type: 'submit', className: 'btn-google', disabled: state.unlocking },
+                    state.unlocking ? iconEl('spinner') : googleLogoEl(),
+                    h('span', { text: state.unlocking ? 'Unlocking with Google...' : 'Unlock with Google' }),
+                  )
+                : h(
+                    'button',
+                    { type: 'submit', className: 'btn btn-primary', style: 'width:100%;', disabled: state.unlocking },
+                    state.unlocking ? iconEl('spinner') : iconEl('key'),
+                    h('span', { text: state.unlocking ? 'Unlocking session...' : 'Unlock session' }),
+                  ),
               h(
                 'button',
                 {

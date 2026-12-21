@@ -18,12 +18,20 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    function isValidUsername(name) {
+    function isValidStandardUsername(name) {
       return name is string && name.size() >= 3 && name.size() <= 24 && name.matches('^[a-z0-9][a-z0-9_.-]{2,23}$');
     }
 
+    function isValidEmailUsername(name) {
+      return name is string && name.size() >= 5 && name.size() <= 100 && name.matches('^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$');
+    }
+
+    function isValidUsername(name) {
+      return isValidStandardUsername(name) || isValidEmailUsername(name);
+    }
+
     function isValidDirectConvId(convId) {
-      return convId is string && convId.size() >= 8 && convId.size() <= 50 && convId.matches('^[a-z0-9_.-]+__[a-z0-9_.-]+$');
+      return convId is string && convId.size() >= 8 && convId.size() <= 202 && convId.matches('^[a-z0-9_.+%@-]+__[a-z0-9_.+%@-]+$');
     }
 
     function isValidGroupConvId(convId) {
@@ -47,8 +55,29 @@ service cloud.firestore {
     function isValidUserIdentity(username, data) {
       return data.keys().hasAll(['username', 'authPublicKey', 'encPublicKey', 'keyFingerprint', 'createdAt'])
         && data.keys().hasOnly(['username', 'authPublicKey', 'encPublicKey', 'keyFingerprint', 'createdAt'])
-        && isValidUsername(username)
+        && isValidStandardUsername(username)
         && data.username == username
+        && isValidPublicJwk(data.authPublicKey)
+        && isValidPublicJwk(data.encPublicKey)
+        && data.keyFingerprint is string
+        && data.keyFingerprint.size() == 64
+        && data.keyFingerprint.matches('^[0-9a-f]{64}$')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGoogleUserIdentity(username, data) {
+      return request.auth != null
+        && data.keys().hasAll(['username', 'accountType', 'googleUid', 'authPublicKey', 'encPublicKey', 'keyFingerprint', 'createdAt'])
+        && data.keys().hasOnly(['username', 'accountType', 'googleUid', 'authPublicKey', 'encPublicKey', 'keyFingerprint', 'createdAt'])
+        && isValidEmailUsername(username)
+        && data.username == username
+        && data.accountType == 'google'
+        && data.googleUid is string
+        && data.googleUid.size() >= 1
+        && data.googleUid.size() <= 128
+        && data.googleUid == request.auth.uid
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == username
         && isValidPublicJwk(data.authPublicKey)
         && isValidPublicJwk(data.encPublicKey)
         && data.keyFingerprint is string
@@ -60,10 +89,11 @@ service cloud.firestore {
     function isValidUserKeyRotation(username, data) {
       return data.keys().hasAll(['username', 'authPublicKey', 'encPublicKey', 'keyFingerprint', 'createdAt', 'keyUpdatedAt'])
         && data.keys().hasOnly(['username', 'authPublicKey', 'encPublicKey', 'keyFingerprint', 'createdAt', 'keyUpdatedAt'])
-        && isValidUsername(username)
+        && isValidStandardUsername(username)
         && data.username == username
         && data.username == existing().username
         && data.createdAt == existing().createdAt
+        && (!('accountType' in existing()) || existing().accountType != 'google')
         && isValidPublicJwk(data.authPublicKey)
         && isValidPublicJwk(data.encPublicKey)
         && data.keyFingerprint is string
@@ -187,10 +217,15 @@ service cloud.firestore {
     match /users/{username} {
       allow get: if isValidUsername(username);
       allow list: if request.query.limit <= 50;
-      allow create: if isValidUserIdentity(username, incoming())
+      allow create: if (isValidUserIdentity(username, incoming())
+          || isValidGoogleUserIdentity(username, incoming()))
         && incoming().createdAt == request.time;
       allow update: if isValidUserKeyRotation(username, incoming());
-      allow delete: if false;
+      allow delete: if isValidUsername(username)
+        && (
+          (!('accountType' in existing()) || existing().accountType != 'google')
+          || (request.auth != null && request.auth.uid == existing().googleUid)
+        );
     }
 
     // Single active browser client lease per registered account.
