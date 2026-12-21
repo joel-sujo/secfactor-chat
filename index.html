@@ -15,15 +15,3858 @@
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <style>
+      :root {
+        --canvas: #f7f8f8;
+        --surface: #ffffff;
+        --surface-muted: #f1f3f4;
+        --surface-hover: #f3f5f6;
+        --line: #e2e6e8;
+        --line-strong: #d4dade;
+        --ink: #111618;
+        --ink-muted: #525e63;
+        --ink-subtle: #6b777c;
+        --accent: #0f5c4d;
+        --accent-hover: #0b473b;
+        --accent-soft: #ecf4f2;
+        --accent-ink: #0a4035;
+        --dark-bg: #0e1f1c;
+        --dark-surface: #16342f;
+        --dark-line: #1e3a35;
+        --dark-accent: #7bd4bf;
+        --ok: #15803d;
+        --ok-dot: #16a34a;
+        --err: #b91c1c;
+        --err-bg: #fdf2f2;
+        --err-border: #f3caca;
+        --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        font-family: var(--font-sans);
+        background: var(--canvas);
+        color: var(--ink);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      button,
+      input,
+      textarea {
+        font-family: inherit;
+      }
+
+      button:focus-visible,
+      input:focus-visible,
+      textarea:focus-visible,
+      [role="button"]:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      ::selection {
+        background: rgba(15, 92, 77, 0.16);
+        color: var(--accent-ink);
+      }
+
+      .mono {
+        font-family: var(--font-mono);
+      }
+
+      .tabular {
+        font-variant-numeric: tabular-nums;
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        border: 0;
+      }
+
+      .hidden {
+        display: none !important;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .spin {
+        animation: spin 0.8s linear infinite;
+      }
+
+      /* Auth Layout */
+      .auth-layout {
+        min-height: 100dvh;
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+      }
+
+      @media (min-width: 1024px) {
+        .auth-layout {
+          display: grid;
+          grid-template-columns: 5fr 7fr;
+        }
+      }
+
+      .auth-aside {
+        display: none;
+        background: var(--dark-bg);
+        color: #f3f6f5;
+        padding: 48px;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+
+      @media (min-width: 1024px) {
+        .auth-aside {
+          display: flex;
+        }
+      }
+
+      .brand-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .brand-icon {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        background: var(--accent);
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .brand-icon-dark {
+        background: var(--dark-surface);
+        color: var(--dark-accent);
+      }
+
+      .brand-icon-sm {
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+      }
+
+      .brand-wordmark {
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        white-space: nowrap;
+      }
+
+      .aside-headline {
+        margin: 64px 0 0;
+        max-width: 440px;
+        font-size: 36px;
+        line-height: 1.15;
+        letter-spacing: -0.025em;
+        font-weight: 600;
+        color: #ffffff;
+        text-wrap: balance;
+      }
+
+      .aside-copy {
+        margin: 20px 0 0;
+        max-width: 440px;
+        font-size: 15px;
+        line-height: 1.6;
+        color: #b6c7c3;
+      }
+
+      .aside-list {
+        margin-top: 48px;
+        max-width: 440px;
+        border-top: 1px solid var(--dark-line);
+        padding-top: 32px;
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+      }
+
+      .aside-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 16px;
+      }
+
+      .aside-item-icon {
+        width: 32px;
+        height: 32px;
+        border-radius: 6px;
+        background: var(--dark-surface);
+        color: var(--dark-accent);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        margin-top: 2px;
+      }
+
+      .aside-item h2 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+        color: #ffffff;
+      }
+
+      .aside-item p {
+        margin: 4px 0 0;
+        font-size: 13px;
+        line-height: 1.55;
+        color: #a1b6b1;
+      }
+
+      .aside-foot {
+        font-size: 12px;
+        color: #7f9792;
+        margin: 0;
+      }
+
+      .auth-main {
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        padding: 40px 24px;
+      }
+
+      @media (min-width: 640px) {
+        .auth-main {
+          padding: 48px 40px;
+        }
+      }
+
+      .auth-container {
+        width: 100%;
+        max-width: 460px;
+        margin: 0 auto;
+      }
+
+      .mobile-brand {
+        margin-bottom: 32px;
+      }
+
+      @media (min-width: 1024px) {
+        .mobile-brand {
+          display: none;
+        }
+      }
+
+      .mode-tabs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px;
+        background: #eaeeef;
+        border-radius: 8px;
+        padding: 4px;
+        margin-bottom: 24px;
+      }
+
+      .mode-tab {
+        border: 0;
+        background: transparent;
+        color: var(--ink-muted);
+        font-size: 14px;
+        font-weight: 500;
+        padding: 8px 16px;
+        border-radius: 6px;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background 150ms ease, color 150ms ease;
+      }
+
+      .mode-tab:hover {
+        color: var(--ink);
+      }
+
+      .mode-tab.active {
+        background: var(--surface);
+        color: var(--ink);
+        box-shadow: 0 1px 2px rgba(17, 22, 24, 0.06);
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 28px;
+      }
+
+      @media (min-width: 640px) {
+        .card {
+          padding: 32px;
+        }
+      }
+
+      .card-title {
+        margin: 0;
+        font-size: 24px;
+        line-height: 1.25;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+
+      .card-desc {
+        margin: 8px 0 0;
+        font-size: 14px;
+        line-height: 1.55;
+        color: var(--ink-muted);
+      }
+
+      .offline-banner {
+        margin-bottom: 16px;
+        font-size: 12px;
+        line-height: 1.5;
+        color: var(--ink-muted);
+        background: #eef2f3;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 10px 12px;
+      }
+
+      .field {
+        margin-top: 24px;
+      }
+
+      .field-compact {
+        margin-top: 20px;
+      }
+
+      .field-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .label {
+        display: block;
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--ink);
+      }
+
+      .input-wrap {
+        position: relative;
+        margin-top: 8px;
+      }
+
+      .input-prefix {
+        position: absolute;
+        left: 14px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--ink-muted);
+        font-family: var(--font-mono);
+        font-size: 14px;
+        pointer-events: none;
+      }
+
+      .input-suffix {
+        position: absolute;
+        right: 12px;
+        top: 50%;
+        transform: translateY(-50%);
+        display: flex;
+        align-items: center;
+      }
+
+      .input {
+        width: 100%;
+        border: 1px solid var(--line-strong);
+        border-radius: 8px;
+        background: #ffffff;
+        color: var(--ink);
+        font-size: 14px;
+        padding: 10px 14px;
+        transition: border-color 150ms ease;
+      }
+
+      .input::placeholder {
+        color: #8a969b;
+      }
+
+      .input:focus {
+        border-color: var(--accent);
+        outline: none;
+      }
+
+      .input-with-prefix {
+        padding-left: 32px;
+        padding-right: 40px;
+      }
+
+      .textarea {
+        width: 100%;
+        border: 1px solid var(--line-strong);
+        border-radius: 8px;
+        background: #ffffff;
+        color: var(--ink);
+        font-size: 12px;
+        line-height: 1.5;
+        padding: 12px;
+        resize: none;
+        margin-top: 8px;
+      }
+
+      .textarea:focus {
+        border-color: var(--accent);
+        outline: none;
+      }
+
+      .helper {
+        margin-top: 8px;
+        min-height: 20px;
+        font-size: 12px;
+        color: var(--ink-subtle);
+      }
+
+      .helper-ok {
+        color: var(--ok);
+      }
+
+      .helper-err {
+        color: var(--err);
+      }
+
+      .meta-row {
+        margin-top: 8px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 8px;
+        font-size: 12px;
+        color: var(--ink-muted);
+      }
+
+      .alert {
+        margin-top: 16px;
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 10px 14px;
+        border-radius: 8px;
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .alert-err {
+        background: var(--err-bg);
+        border: 1px solid var(--err-border);
+        color: #991b1b;
+      }
+
+      .alert-ok {
+        background: var(--accent-soft);
+        border: 1px solid #bfe0d7;
+        color: var(--accent-ink);
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        border-radius: 8px;
+        font-size: 14px;
+        font-weight: 500;
+        padding: 10px 16px;
+        border: 1px solid transparent;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background 150ms ease, color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+      }
+
+      .btn-full {
+        width: 100%;
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        color: #ffffff;
+      }
+
+      .btn-primary:hover:not(:disabled) {
+        background: var(--accent-hover);
+      }
+
+      .btn-soft {
+        background: var(--accent-soft);
+        color: var(--accent-ink);
+        border-color: var(--accent);
+      }
+
+      .btn-soft:hover:not(:disabled) {
+        background: #dfebe8;
+      }
+
+      .btn-dark {
+        background: var(--ink);
+        color: #ffffff;
+      }
+
+      .btn-dark:hover:not(:disabled) {
+        background: #262e31;
+      }
+
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .link-btn {
+        border: 0;
+        background: transparent;
+        padding: 0;
+        color: var(--accent);
+        font-size: 12px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .link-btn:hover {
+        color: var(--accent-hover);
+      }
+
+      .back-link {
+        color: var(--ink-muted);
+        margin-bottom: 16px;
+      }
+
+      .back-link:hover {
+        color: var(--ink);
+      }
+
+      .key-box {
+        margin-top: 20px;
+        border: 1px solid var(--line);
+        background: var(--canvas);
+        border-radius: 8px;
+        padding: 14px;
+      }
+
+      .key-box-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+
+      .key-box-actions {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .key-preview {
+        max-height: 128px;
+        overflow-y: auto;
+        word-break: break-all;
+        background: #ffffff;
+        border-radius: 6px;
+        padding: 10px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        line-height: 1.55;
+        color: #2c3538;
+      }
+
+      .key-fp-row {
+        margin-top: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 11px;
+        color: var(--ink-muted);
+      }
+
+      .checkbox-row {
+        margin-top: 16px;
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        font-size: 12px;
+        line-height: 1.5;
+        color: var(--ink);
+        cursor: pointer;
+      }
+
+      .checkbox-row.disabled {
+        color: #8a969b;
+        cursor: not-allowed;
+      }
+
+      .checkbox-row input {
+        margin-top: 2px;
+        width: 16px;
+        height: 16px;
+        accent-color: var(--accent);
+        flex-shrink: 0;
+      }
+
+      .mini-tabs {
+        display: flex;
+        gap: 2px;
+        background: var(--surface-muted);
+        padding: 2px;
+        border-radius: 6px;
+      }
+
+      .mini-tab {
+        border: 0;
+        background: transparent;
+        color: var(--ink-muted);
+        font-size: 12px;
+        font-weight: 500;
+        padding: 4px 10px;
+        border-radius: 4px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .mini-tab.active {
+        background: #ffffff;
+        color: var(--ink);
+        box-shadow: 0 1px 2px rgba(17, 22, 24, 0.06);
+      }
+
+      .dropzone {
+        margin-top: 8px;
+        border: 1px dashed #cbd2d6;
+        background: #fafbfb;
+        border-radius: 8px;
+        padding: 24px 16px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        cursor: pointer;
+        transition: border-color 150ms ease, background 150ms ease;
+      }
+
+      .dropzone:hover {
+        border-color: #8fa39e;
+      }
+
+      .dropzone.drag {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+      }
+
+      .dropzone.loaded {
+        border-color: rgba(15, 92, 77, 0.5);
+        background: #f3f8f6;
+      }
+
+      .dropzone-title {
+        margin: 8px 0 0;
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--ink);
+      }
+
+      .dropzone-sub {
+        margin: 2px 0 0;
+        font-size: 12px;
+        color: var(--ink-subtle);
+      }
+
+      /* Chat Workspace */
+      .app-shell {
+        height: 100dvh;
+        width: 100%;
+        display: flex;
+        overflow: hidden;
+        background: var(--canvas);
+      }
+
+      .sidebar {
+        width: 100%;
+        height: 100%;
+        background: var(--surface);
+        border-right: 1px solid var(--line);
+        display: flex;
+        flex-direction: column;
+      }
+
+      @media (min-width: 768px) {
+        .sidebar {
+          width: 300px;
+          flex-shrink: 0;
+        }
+      }
+
+      @media (min-width: 1024px) {
+        .sidebar {
+          width: 320px;
+        }
+      }
+
+      .sidebar-header {
+        height: 64px;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-shrink: 0;
+      }
+
+      .icon-btn {
+        width: 36px;
+        height: 36px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--ink-muted);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background 150ms ease, color 150ms ease;
+      }
+
+      .icon-btn:hover {
+        background: var(--surface-muted);
+        color: var(--ink);
+      }
+
+      .icon-btn-accent:hover,
+      .icon-btn.active {
+        background: var(--accent-soft);
+        color: var(--accent-ink);
+      }
+
+      .icon-btn-danger:hover {
+        background: var(--err-bg);
+        color: var(--err);
+      }
+
+      .sidebar-search {
+        padding: 12px;
+        border-bottom: 1px solid #eef1f2;
+        flex-shrink: 0;
+      }
+
+      .search-wrap {
+        position: relative;
+      }
+
+      .search-icon {
+        position: absolute;
+        left: 12px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--ink-subtle);
+        pointer-events: none;
+        display: flex;
+      }
+
+      .search-input {
+        width: 100%;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: var(--surface-muted);
+        color: var(--ink);
+        font-size: 14px;
+        padding: 8px 12px 8px 36px;
+        transition: background 150ms ease, border-color 150ms ease;
+      }
+
+      .search-input:focus {
+        background: #ffffff;
+        border-color: var(--accent);
+        outline: none;
+      }
+
+      .conv-list {
+        flex: 1;
+        overflow-y: auto;
+        padding: 8px;
+      }
+
+      .conv-item {
+        width: 100%;
+        border: 0;
+        background: transparent;
+        border-radius: 8px;
+        padding: 10px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        text-align: left;
+        cursor: pointer;
+        transition: background 150ms ease;
+        margin-bottom: 2px;
+      }
+
+      .conv-item:hover {
+        background: var(--surface-hover);
+      }
+
+      .conv-item.active {
+        background: var(--accent-soft);
+      }
+
+      .conv-body {
+        min-width: 0;
+        flex: 1;
+      }
+
+      .conv-top,
+      .conv-bottom {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .conv-bottom {
+        margin-top: 2px;
+      }
+
+      .conv-name {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--ink);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .conv-time {
+        font-size: 11px;
+        color: var(--ink-subtle);
+        flex-shrink: 0;
+      }
+
+      .conv-preview {
+        font-size: 12px;
+        color: var(--ink-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        margin: 0;
+      }
+
+      .unread-badge {
+        min-width: 20px;
+        height: 20px;
+        padding: 0 6px;
+        border-radius: 999px;
+        background: var(--accent);
+        color: #ffffff;
+        font-size: 11px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .sidebar-footer {
+        border-top: 1px solid var(--line);
+        padding: 12px 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+
+      .account-info {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+
+      .account-name {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--ink);
+        margin: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .account-fp {
+        font-size: 10px;
+        color: var(--ink-subtle);
+        margin: 2px 0 0;
+        white-space: nowrap;
+      }
+
+      /* Avatar */
+      .avatar {
+        position: relative;
+        flex-shrink: 0;
+        border-radius: 999px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+
+      .avatar-sm {
+        width: 32px;
+        height: 32px;
+        font-size: 12px;
+      }
+
+      .avatar-md {
+        width: 40px;
+        height: 40px;
+        font-size: 13px;
+      }
+
+      .avatar-lg {
+        width: 48px;
+        height: 48px;
+        font-size: 16px;
+      }
+
+      .presence-dot {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        width: 10px;
+        height: 10px;
+        border-radius: 999px;
+        border: 2px solid #ffffff;
+        background: var(--ok-dot);
+      }
+
+      /* Main Chat Area */
+      .chat-main {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        display: flex;
+        background: var(--canvas);
+      }
+
+      .chat-column {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .empty-state {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 32px;
+        text-align: center;
+      }
+
+      .empty-icon {
+        width: 48px;
+        height: 48px;
+        border-radius: 12px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .empty-title {
+        margin: 20px 0 0;
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+      }
+
+      .empty-desc {
+        margin: 8px 0 0;
+        max-width: 380px;
+        font-size: 14px;
+        line-height: 1.55;
+        color: var(--ink-muted);
+      }
+
+      .chat-header {
+        height: 64px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--line);
+        padding: 0 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-shrink: 0;
+      }
+
+      .chat-header-left {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+      }
+
+      .chat-header-right {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .toggle-btn {
+        border: 0;
+        background: transparent;
+        color: var(--ink-muted);
+        border-radius: 8px;
+        padding: 7px 10px;
+        font-size: 12px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background 150ms ease, color 150ms ease;
+      }
+
+      .toggle-btn:hover {
+        background: var(--surface-muted);
+        color: var(--ink);
+      }
+
+      .toggle-btn.active {
+        background: var(--accent-soft);
+        color: var(--accent-ink);
+      }
+
+      .mobile-back {
+        display: inline-flex;
+      }
+
+      @media (min-width: 768px) {
+        .mobile-back {
+          display: none;
+        }
+      }
+
+      @media (max-width: 767px) {
+        .app-shell.has-active .sidebar {
+          display: none;
+        }
+        .app-shell:not(.has-active) .chat-main {
+          display: none;
+        }
+        .hide-sm {
+          display: none;
+        }
+      }
+
+      .messages-scroll {
+        flex: 1;
+        overflow-y: auto;
+        padding: 24px 20px;
+      }
+
+      .messages-inner {
+        max-width: 760px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .date-divider {
+        text-align: center;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--ink-subtle);
+        margin: 12px 0 4px;
+      }
+
+      .msg-row {
+        display: flex;
+      }
+
+      .msg-row.mine {
+        justify-content: flex-end;
+      }
+
+      .msg-row.theirs {
+        justify-content: flex-start;
+      }
+
+      .bubble {
+        max-width: 82%;
+        border-radius: 16px;
+        padding: 10px 14px;
+      }
+
+      @media (min-width: 640px) {
+        .bubble {
+          max-width: 68%;
+        }
+      }
+
+      .bubble.mine {
+        background: var(--accent);
+        color: #ffffff;
+        border-bottom-right-radius: 6px;
+      }
+
+      .bubble.theirs {
+        background: var(--surface);
+        color: var(--ink);
+        border: 1px solid var(--line);
+        border-bottom-left-radius: 6px;
+      }
+
+      .bubble.error {
+        background: var(--err-bg);
+        border: 1px solid var(--err-border);
+        color: #991b1b;
+      }
+
+      .bubble-text {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.5;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      .cipher-block {
+        margin-top: 10px;
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        line-height: 1.45;
+        word-break: break-all;
+      }
+
+      .bubble.mine .cipher-block {
+        background: rgba(10, 64, 53, 0.75);
+        color: #cde7df;
+      }
+
+      .bubble.theirs .cipher-block {
+        background: #f4f6f7;
+        color: #3e494d;
+      }
+
+      .cipher-title {
+        font-weight: 600;
+        margin: 0 0 4px;
+      }
+
+      .cipher-val {
+        margin: 0;
+      }
+
+      .bubble-time {
+        margin-top: 4px;
+        font-size: 10px;
+        text-align: right;
+        opacity: 0.75;
+      }
+
+      .composer-bar {
+        background: var(--surface);
+        border-top: 1px solid var(--line);
+        padding: 12px 20px;
+        flex-shrink: 0;
+      }
+
+      .composer-form {
+        max-width: 760px;
+        margin: 0 auto;
+        display: flex;
+        align-items: flex-end;
+        gap: 10px;
+      }
+
+      .composer-input {
+        flex: 1;
+        min-height: 44px;
+        max-height: 128px;
+        border: 1px solid var(--line-strong);
+        border-radius: 8px;
+        background: #fafbfb;
+        color: var(--ink);
+        font-size: 14px;
+        line-height: 1.45;
+        padding: 10px 14px;
+        resize: none;
+        transition: border-color 150ms ease, background 150ms ease;
+      }
+
+      .composer-input:focus {
+        border-color: var(--accent);
+        background: #ffffff;
+        outline: none;
+      }
+
+      .send-btn {
+        width: 44px;
+        height: 44px;
+        border: 0;
+        border-radius: 8px;
+        background: var(--accent);
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background 150ms ease, opacity 150ms ease;
+      }
+
+      .send-btn:hover:not(:disabled) {
+        background: var(--accent-hover);
+      }
+
+      .send-btn:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+
+      .composer-err {
+        max-width: 760px;
+        margin: 0 auto 8px;
+        font-size: 12px;
+        color: var(--err);
+      }
+
+      /* Security Drawer */
+      .drawer-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        background: rgba(17, 22, 24, 0.25);
+        display: flex;
+        justify-content: flex-end;
+      }
+
+      @media (min-width: 1024px) {
+        .drawer-backdrop {
+          position: static;
+          inset: auto;
+          z-index: auto;
+          background: transparent;
+          flex-shrink: 0;
+        }
+      }
+
+      .drawer {
+        width: 100%;
+        max-width: 320px;
+        height: 100%;
+        background: var(--surface);
+        border-left: 1px solid var(--line);
+        display: flex;
+        flex-direction: column;
+      }
+
+      .drawer-head {
+        height: 64px;
+        padding: 0 20px;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .drawer-head h3 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .drawer-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+
+      .drawer-section {
+        border-top: 1px solid var(--line);
+        padding-top: 20px;
+      }
+
+      .fp-box {
+        margin-top: 8px;
+        background: var(--canvas);
+        border-radius: 8px;
+        padding: 10px 12px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        line-height: 1.65;
+        color: #2f3a3e;
+        word-break: break-all;
+      }
+
+      /* Modal */
+      .modal-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+        background: rgba(17, 22, 24, 0.42);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+
+      .modal {
+        width: 100%;
+        max-width: 440px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        box-shadow: 0 20px 50px rgba(17, 22, 24, 0.18);
+        overflow: hidden;
+      }
+
+      .modal-head {
+        padding: 16px 20px;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .modal-head h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+      }
+
+      .modal-body {
+        padding: 20px;
+      }
+
+      .search-results {
+        margin-top: 16px;
+        max-height: 280px;
+        overflow-y: auto;
+      }
+
+      .empty-mini {
+        padding: 36px 16px;
+        text-align: center;
+      }
+
+      .empty-mini p {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 500;
+      }
+
+      .empty-mini span {
+        display: block;
+        margin-top: 4px;
+        font-size: 12px;
+        color: var(--ink-subtle);
+        line-height: 1.5;
+      }
+    </style>
   </head>
-  <body class="bg-[#F7F8F8] text-[#111618] antialiased selection:bg-[#0F5C4D]/15 selection:text-[#0A4035]">
+  <body>
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+
+    <script>
+      (function () {
+        'use strict';
+
+        // ---------- Constants ----------
+        const PRIVATE_KEY_LENGTH = 10000;
+        const KEY_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+        const USERNAME_REGEX = /^[a-z0-9][a-z0-9_.-]{2,23}$/;
+        const ENCRYPTION_ALGORITHM = 'ECDH-P256-HKDF-SHA256-AES-256-GCM';
+        const MAX_MESSAGE_CHARS = 4000;
+        const IS_FILE_MODE = window.location.protocol === 'file:';
+        const LOCAL_STORE_KEY = 'keylock_standalone_public_store_v2';
+
+        const AVATAR_PALETTES = [
+          { bg: '#E6EFEA', fg: '#0F4C3A' },
+          { bg: '#E8ECEF', fg: '#28404F' },
+          { bg: '#ECEAE4', fg: '#4C4332' },
+          { bg: '#E9E8F0', fg: '#3B3759' },
+          { bg: '#EFE9E6', fg: '#593E33' },
+          { bg: '#E5ECEE', fg: '#1E4B52' },
+        ];
+
+        // ---------- Crisp inline SVG icons ----------
+        const ICONS = {
+          lock: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+          key: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>',
+          shield: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>',
+          compose: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></svg>',
+          search: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+          send: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>',
+          logout: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>',
+          code: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></svg>',
+          close: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+          back: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>',
+          arrow: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>',
+          download: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>',
+          upload: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>',
+          copy: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>',
+          check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+          checkCircle: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>',
+          alert: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>',
+          spinner: '<svg class="spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>',
+          fileKey: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><circle cx="10" cy="16" r="2"/><path d="m16 10-4.5 4.5"/><path d="m15 11 1 1"/></svg>',
+        };
+
+        // ---------- Safe DOM Helpers ----------
+        function iconEl(name, color) {
+          const span = document.createElement('span');
+          span.setAttribute('aria-hidden', 'true');
+          span.style.display = 'inline-flex';
+          span.style.alignItems = 'center';
+          span.style.justifyContent = 'center';
+          if (color) span.style.color = color;
+          span.innerHTML = ICONS[name] || '';
+          return span;
+        }
+
+        function h(tag, attrs, ...children) {
+          const node = document.createElement(tag);
+          if (attrs) {
+            for (const [k, v] of Object.entries(attrs)) {
+              if (v === null || v === undefined || v === false) continue;
+              if (k === 'className') node.className = v;
+              else if (k === 'text') node.textContent = v;
+              else if (k.startsWith('on') && typeof v === 'function') {
+                node.addEventListener(k.slice(2).toLowerCase(), v);
+              } else if (v === true) {
+                node.setAttribute(k, '');
+              } else {
+                node.setAttribute(k, String(v));
+              }
+            }
+          }
+          for (const child of children.flat()) {
+            if (child === null || child === undefined || child === false) continue;
+            node.appendChild(
+              typeof child === 'string' || typeof child === 'number'
+                ? document.createTextNode(String(child))
+                : child,
+            );
+          }
+          return node;
+        }
+
+        // ---------- Zero-Dependency NIST P-256 + Web Crypto Engine ----------
+        const P256_P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
+        const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+        const P256_A = P256_P - 3n;
+        const P256_GX = 0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296n;
+        const P256_GY = 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5n;
+
+        const modP = (a) => ((a % P256_P) + P256_P) % P256_P;
+        function modPowP(base, exp) {
+          let res = 1n;
+          let b = modP(base);
+          let e = exp;
+          while (e > 0n) {
+            if (e & 1n) res = (res * b) % P256_P;
+            b = (b * b) % P256_P;
+            e >>= 1n;
+          }
+          return res;
+        }
+        const modInvP = (a) => modPowP(a, P256_P - 2n);
+
+        function ptAdd(p1, p2) {
+          if (!p1) return p2;
+          if (!p2) return p1;
+          const [x1, y1] = p1;
+          const [x2, y2] = p2;
+          if (x1 === x2 && y1 !== y2) return null;
+          let s;
+          if (x1 === x2 && y1 === y2) {
+            s = modP((3n * x1 * x1 + P256_A) * modInvP(2n * y1));
+          } else {
+            s = modP((y2 - y1) * modInvP(x2 - x1));
+          }
+          const x3 = modP(s * s - x1 - x2);
+          const y3 = modP(s * (x1 - x3) - y1);
+          return [x3, y3];
+        }
+
+        function ptMul(k, pt) {
+          let r = null;
+          let addend = pt;
+          let n = k;
+          while (n > 0n) {
+            if (n & 1n) r = ptAdd(r, addend);
+            addend = ptAdd(addend, addend);
+            n >>= 1n;
+          }
+          return r;
+        }
+
+        const enc = new TextEncoder();
+        const dec = new TextDecoder();
+
+        function bytesToHex(bytes) {
+          let out = '';
+          for (let i = 0; i < bytes.length; i++) {
+            out += bytes[i].toString(16).padStart(2, '0');
+          }
+          return out;
+        }
+
+        function hexToBytes(hex) {
+          const out = new Uint8Array(hex.length / 2);
+          for (let i = 0; i < out.length; i++) {
+            out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+          }
+          return out;
+        }
+
+        function bytesToBase64(bytes) {
+          let bin = '';
+          for (let i = 0; i < bytes.length; i += 0x8000) {
+            bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+          }
+          return btoa(bin);
+        }
+
+        function base64ToBytes(b64) {
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          return bytes;
+        }
+
+        function bigToB64u32(n) {
+          const bytes = hexToBytes(n.toString(16).padStart(64, '0'));
+          return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        }
+
+        function bytesToBig(bytes) {
+          return BigInt('0x' + bytesToHex(bytes));
+        }
+
+        async function sha256Bytes(str) {
+          return new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(str)));
+        }
+
+        async function sha512Bytes(str) {
+          return new Uint8Array(await crypto.subtle.digest('SHA-512', enc.encode(str)));
+        }
+
+        function normalizeUsername(raw) {
+          return (raw || '').trim().toLowerCase();
+        }
+
+        function normalizeKey(raw) {
+          return (raw || '').replace(/\s+/g, '');
+        }
+
+        function formatFpShort(hex) {
+          const c = (hex || '').toUpperCase().slice(0, 16);
+          return (c.match(/.{1,4}/g) || [c]).join(' ');
+        }
+
+        function formatFpFull(hex) {
+          const c = (hex || '').toUpperCase().slice(0, 64);
+          return (c.match(/.{1,4}/g) || [c]).join(' ');
+        }
+
+        function generateMasterPrivateKey() {
+          const chars = new Array(PRIVATE_KEY_LENGTH);
+          const buf = new Uint8Array(4096);
+          for (let offset = 0; offset < PRIVATE_KEY_LENGTH; offset += 4096) {
+            const len = Math.min(4096, PRIVATE_KEY_LENGTH - offset);
+            const slice = buf.subarray(0, len);
+            crypto.getRandomValues(slice);
+            for (let i = 0; i < len; i++) {
+              chars[offset + i] = KEY_ALPHABET[slice[i] & 63];
+            }
+          }
+          buf.fill(0);
+          return chars.join('');
+        }
+
+        async function importP256FromSeed(seedBytes, usage) {
+          const d = (bytesToBig(seedBytes) % (P256_N - 1n)) + 1n;
+          const [x, y] = ptMul(d, [P256_GX, P256_GY]);
+          const pubJwk = { kty: 'EC', crv: 'P-256', x: bigToB64u32(x), y: bigToB64u32(y) };
+          const privJwk = {
+            kty: 'EC',
+            crv: 'P-256',
+            x: pubJwk.x,
+            y: pubJwk.y,
+            d: bigToB64u32(d),
+            ext: true,
+          };
+          const cryptoKey =
+            usage === 'ECDSA'
+              ? await crypto.subtle.importKey(
+                  'jwk',
+                  privJwk,
+                  { name: 'ECDSA', namedCurve: 'P-256' },
+                  false,
+                  ['sign'],
+                )
+              : await crypto.subtle.importKey(
+                  'jwk',
+                  privJwk,
+                  { name: 'ECDH', namedCurve: 'P-256' },
+                  false,
+                  ['deriveBits'],
+                );
+          return { cryptoKey, pubJwk };
+        }
+
+        async function deriveKeyBundle(username, rawKey) {
+          const u = normalizeUsername(username);
+          const clean = normalizeKey(rawKey);
+          if (clean.length !== PRIVATE_KEY_LENGTH) {
+            throw new Error(`Private key must be exactly ${PRIVATE_KEY_LENGTH.toLocaleString()} characters.`);
+          }
+          const keyDigest = await sha512Bytes(clean);
+          const salt = await sha256Bytes(`keylock-salt-v2:${u}`);
+          const baseKey = await crypto.subtle.importKey('raw', keyDigest, 'PBKDF2', false, ['deriveBits']);
+          const masterBits = new Uint8Array(
+            await crypto.subtle.deriveBits(
+              { name: 'PBKDF2', hash: 'SHA-512', salt, iterations: 100000 },
+              baseKey,
+              512,
+            ),
+          );
+          const authSeed = masterBits.subarray(0, 32);
+          const encSeed = masterBits.subarray(32, 64);
+          const auth = await importP256FromSeed(authSeed, 'ECDSA');
+          const encPair = await importP256FromSeed(encSeed, 'ECDH');
+          keyDigest.fill(0);
+          masterBits.fill(0);
+
+          const fpRaw = await sha256Bytes(
+            `keylock-fp-v2:${auth.pubJwk.x}:${auth.pubJwk.y}:${encPair.pubJwk.x}:${encPair.pubJwk.y}`,
+          );
+          return {
+            username: u,
+            authPrivateKey: auth.cryptoKey,
+            authPublicKey: auth.pubJwk,
+            encPrivateKey: encPair.cryptoKey,
+            encPublicKey: encPair.pubJwk,
+            keyFingerprint: bytesToHex(fpRaw),
+          };
+        }
+
+        async function signText(privateKey, text) {
+          const sig = await crypto.subtle.sign(
+            { name: 'ECDSA', hash: 'SHA-256' },
+            privateKey,
+            enc.encode(text),
+          );
+          return bytesToHex(new Uint8Array(sig));
+        }
+
+        async function computeSafetyNumber(fpA, fpB) {
+          const sorted = [fpA.toLowerCase(), fpB.toLowerCase()].sort();
+          const digest = await sha256Bytes(`keylock-safety-v2:${sorted[0]}:${sorted[1]}`);
+          const hex = bytesToHex(digest).toUpperCase().slice(0, 48);
+          return (hex.match(/.{1,4}/g) || [hex]).join(' ');
+        }
+
+        async function deriveConversationAesKey(myEncPrivKey, peerEncPubJwk, convId) {
+          const peerPubKey = await crypto.subtle.importKey(
+            'jwk',
+            { kty: 'EC', crv: 'P-256', x: peerEncPubJwk.x, y: peerEncPubJwk.y },
+            { name: 'ECDH', namedCurve: 'P-256' },
+            false,
+            [],
+          );
+          const sharedBits = new Uint8Array(
+            await crypto.subtle.deriveBits({ name: 'ECDH', public: peerPubKey }, myEncPrivKey, 256),
+          );
+          const hkdfKey = await crypto.subtle.importKey('raw', sharedBits, 'HKDF', false, ['deriveKey']);
+          const salt = await sha256Bytes(convId);
+          const aesKey = await crypto.subtle.deriveKey(
+            { name: 'HKDF', hash: 'SHA-256', salt, info: enc.encode('keylock-aes-gcm-v2') },
+            hkdfKey,
+            { name: 'AES-GCM', length: 256 },
+            false,
+            ['encrypt', 'decrypt'],
+          );
+          sharedBits.fill(0);
+          return aesKey;
+        }
+
+        function buildAad(convId, sender, recipient, clientMsgId) {
+          return enc.encode(
+            `keylock-aad-v2|${convId}|${normalizeUsername(sender)}|${normalizeUsername(recipient)}|${clientMsgId}`,
+          );
+        }
+
+        async function encryptMessage(params) {
+          const aesKey = await deriveConversationAesKey(
+            params.myEncPrivateKey,
+            params.peerEncPublicKey,
+            params.conversationId,
+          );
+          const iv = crypto.getRandomValues(new Uint8Array(12));
+          const aad = buildAad(
+            params.conversationId,
+            params.senderUsername,
+            params.recipientUsername,
+            params.clientMsgId,
+          );
+          const cipherBuf = await crypto.subtle.encrypt(
+            { name: 'AES-GCM', iv, additionalData: aad },
+            aesKey,
+            enc.encode(params.plaintext),
+          );
+          return {
+            ciphertext: bytesToBase64(new Uint8Array(cipherBuf)),
+            iv: bytesToBase64(iv),
+            algorithm: ENCRYPTION_ALGORITHM,
+          };
+        }
+
+        async function decryptMessage(params) {
+          const aesKey = await deriveConversationAesKey(
+            params.myEncPrivateKey,
+            params.peerEncPublicKey,
+            params.conversationId,
+          );
+          const iv = base64ToBytes(params.iv);
+          const cipher = base64ToBytes(params.ciphertext);
+          const aad = buildAad(
+            params.conversationId,
+            params.senderUsername,
+            params.recipientUsername,
+            params.clientMsgId,
+          );
+          const plainBuf = await crypto.subtle.decrypt(
+            { name: 'AES-GCM', iv, additionalData: aad },
+            aesKey,
+            cipher,
+          );
+          return dec.decode(plainBuf);
+        }
+
+        function createClientMsgId() {
+          const b = new Uint8Array(16);
+          crypto.getRandomValues(b);
+          return bytesToHex(b);
+        }
+
+        function buildConversationId(a, b) {
+          return [normalizeUsername(a), normalizeUsername(b)].sort().join('__');
+        }
+
+        function downloadKeyFile(username, key10k) {
+          const safe = normalizeUsername(username).replace(/[^a-z0-9_.-]/g, '') || 'account';
+          const blob = new Blob([key10k], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${safe}-keylock-private-key.txt`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+
+        // ---------- Offline file:// Fallback Store (stores ONLY public keys & ciphertexts) ----------
+        const localChallenges = new Map();
+        function readLocalStore() {
+          try {
+            const raw = localStorage.getItem(LOCAL_STORE_KEY);
+            if (!raw) return { users: {}, conversations: {}, messages: {} };
+            return JSON.parse(raw);
+          } catch {
+            return { users: {}, conversations: {}, messages: {} };
+          }
+        }
+        function writeLocalStore(data) {
+          localStorage.setItem(LOCAL_STORE_KEY, JSON.stringify(data));
+        }
+
+        async function localVerifySig(pubJwk, text, sigHex) {
+          const pub = await crypto.subtle.importKey(
+            'jwk',
+            { kty: 'EC', crv: 'P-256', x: pubJwk.x, y: pubJwk.y },
+            { name: 'ECDSA', namedCurve: 'P-256' },
+            false,
+            ['verify'],
+          );
+          return crypto.subtle.verify(
+            { name: 'ECDSA', hash: 'SHA-256' },
+            pub,
+            hexToBytes(sigHex),
+            enc.encode(text),
+          );
+        }
+
+        // ---------- Unified Transport Layer (Server REST/WS or file:// local) ----------
+        async function apiJson(path, options, token) {
+          const headers = { 'Content-Type': 'application/json' };
+          if (token) headers.Authorization = `Bearer ${token}`;
+          const res = await fetch(path, { ...options, headers });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+          return data;
+        }
+
+        const api = {
+          async checkUsername(username) {
+            const u = normalizeUsername(username);
+            if (!USERNAME_REGEX.test(u)) {
+              return {
+                available: false,
+                username: u,
+                reason: 'Use 3–24 lowercase letters, numbers, dots, hyphens, or underscores.',
+              };
+            }
+            if (IS_FILE_MODE) {
+              const s = readLocalStore();
+              const taken = Boolean(s.users[u]);
+              return { available: !taken, username: u, reason: taken ? 'This username is already taken.' : undefined };
+            }
+            return apiJson(`/api/auth/check-username?${new URLSearchParams({ username: u })}`);
+          },
+
+          async register(payload) {
+            if (IS_FILE_MODE) {
+              const s = readLocalStore();
+              if (s.users[payload.username]) throw new Error('This username is already registered.');
+              const msg = `keylock-register-v2:${payload.username}:${payload.authPublicKey.x}:${payload.authPublicKey.y}:${payload.encPublicKey.x}:${payload.encPublicKey.y}:${payload.keyFingerprint}`;
+              const ok = await localVerifySig(payload.authPublicKey, msg, payload.proofSignature);
+              if (!ok) throw new Error('Cryptographic key proof verification failed.');
+              const user = {
+                username: payload.username,
+                authPublicKey: payload.authPublicKey,
+                encPublicKey: payload.encPublicKey,
+                keyFingerprint: payload.keyFingerprint,
+                createdAt: new Date().toISOString(),
+              };
+              s.users[user.username] = user;
+              writeLocalStore(s);
+              return { user };
+            }
+            return apiJson('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) });
+          },
+
+          async challenge(username) {
+            const u = normalizeUsername(username);
+            if (IS_FILE_MODE) {
+              const s = readLocalStore();
+              if (!s.users[u]) throw new Error('No account found with that username.');
+              const id = createClientMsgId();
+              const nonce = createClientMsgId() + createClientMsgId();
+              localChallenges.set(id, { id, nonce, username: u, expiresAt: Date.now() + 60000 });
+              return { challengeId: id, nonce, username: u };
+            }
+            return apiJson('/api/auth/challenge', { method: 'POST', body: JSON.stringify({ username: u }) });
+          },
+
+          async verify(payload) {
+            if (IS_FILE_MODE) {
+              const ch = localChallenges.get(payload.challengeId);
+              localChallenges.delete(payload.challengeId);
+              if (!ch || ch.username !== payload.username || ch.expiresAt < Date.now()) {
+                throw new Error('Sign-in challenge expired. Please try again.');
+              }
+              const s = readLocalStore();
+              const user = s.users[payload.username];
+              if (!user) throw new Error('Invalid credentials.');
+              const msg = `keylock-auth-v2:${ch.id}:${ch.nonce}:${payload.username}`;
+              const ok = await localVerifySig(user.authPublicKey, msg, payload.signature);
+              if (!ok) throw new Error('Private key validation failed. Make sure username and key match.');
+              return { sessionToken: 'local-' + createClientMsgId(), user };
+            }
+            return apiJson('/api/auth/verify', { method: 'POST', body: JSON.stringify(payload) });
+          },
+
+          async logout(token) {
+            if (IS_FILE_MODE) return;
+            await apiJson('/api/auth/logout', { method: 'POST' }, token).catch(() => {});
+          },
+
+          async searchUsers(query, token, me) {
+            if (IS_FILE_MODE) {
+              const q = normalizeUsername(query);
+              const s = readLocalStore();
+              const users = Object.values(s.users)
+                .filter((u) => u.username !== me && (!q || u.username.includes(q)))
+                .sort((a, b) => a.username.localeCompare(b.username));
+              return { users };
+            }
+            return apiJson(`/api/users/search?${new URLSearchParams({ q: query })}`, {}, token);
+          },
+
+          async listConversations(token, me) {
+            if (IS_FILE_MODE) {
+              const s = readLocalStore();
+              const list = Object.values(s.conversations)
+                .filter((c) => c.participants.includes(me))
+                .map((c) => {
+                  const peerName = c.participants[0] === me ? c.participants[1] : c.participants[0];
+                  const peer = s.users[peerName];
+                  if (!peer) return null;
+                  const msgs = s.messages[c.id] || [];
+                  return {
+                    id: c.id,
+                    peer,
+                    createdAt: c.createdAt,
+                    lastMessageAt: c.lastMessageAt,
+                    lastMessage: msgs.length ? msgs[msgs.length - 1] : null,
+                    unreadCount: 0,
+                  };
+                })
+                .filter(Boolean)
+                .sort((a, b) => (b.lastMessageAt || b.createdAt).localeCompare(a.lastMessageAt || a.createdAt));
+              return { conversations: list };
+            }
+            return apiJson('/api/conversations', {}, token);
+          },
+
+          async openConversation(peerUsername, token, me) {
+            if (IS_FILE_MODE) {
+              const s = readLocalStore();
+              const peer = s.users[normalizeUsername(peerUsername)];
+              if (!peer) throw new Error('User not found.');
+              const id = buildConversationId(me, peer.username);
+              if (!s.conversations[id]) {
+                s.conversations[id] = {
+                  id,
+                  participants: [me, peer.username].sort(),
+                  createdAt: new Date().toISOString(),
+                  lastMessageAt: null,
+                };
+                s.messages[id] = [];
+                writeLocalStore(s);
+              }
+              const conv = s.conversations[id];
+              const msgs = s.messages[id] || [];
+              return {
+                conversation: {
+                  id: conv.id,
+                  peer,
+                  createdAt: conv.createdAt,
+                  lastMessageAt: conv.lastMessageAt,
+                  lastMessage: msgs.length ? msgs[msgs.length - 1] : null,
+                  unreadCount: 0,
+                },
+              };
+            }
+            return apiJson('/api/conversations', { method: 'POST', body: JSON.stringify({ peerUsername }) }, token);
+          },
+
+          async listMessages(convId, token) {
+            if (IS_FILE_MODE) {
+              const s = readLocalStore();
+              return { messages: s.messages[convId] || [] };
+            }
+            return apiJson(`/api/conversations/${encodeURIComponent(convId)}/messages`, {}, token);
+          },
+
+          async sendMessage(payload, token, me) {
+            if (IS_FILE_MODE) {
+              const s = readLocalStore();
+              const conv = s.conversations[payload.conversationId];
+              if (!conv) throw new Error('Conversation not found.');
+              const recipient = conv.participants[0] === me ? conv.participants[1] : conv.participants[0];
+              const msg = {
+                id: createClientMsgId(),
+                conversationId: conv.id,
+                clientMsgId: payload.clientMsgId,
+                senderUsername: me,
+                recipientUsername: recipient,
+                ciphertext: payload.ciphertext,
+                iv: payload.iv,
+                algorithm: payload.algorithm,
+                createdAt: new Date().toISOString(),
+              };
+              s.messages[conv.id] = s.messages[conv.id] || [];
+              s.messages[conv.id].push(msg);
+              conv.lastMessageAt = msg.createdAt;
+              writeLocalStore(s);
+              return { message: msg };
+            }
+            return apiJson('/api/messages', { method: 'POST', body: JSON.stringify(payload) }, token);
+          },
+        };
+
+        // ---------- Application State (session & private keys stay strictly in memory) ----------
+        const state = {
+          mode: 'register', // 'register' | 'signin'
+          regStep: 'username', // 'username' | 'key'
+          regUsername: '',
+          regChecking: false,
+          regNameStatus: null,
+          regError: '',
+          generatedKey: '',
+          pendingBundle: null,
+          showFullKey: false,
+          downloaded: false,
+          confirmedSaved: false,
+          copiedKey: false,
+          registering: false,
+          generating: false,
+
+          signinUsername: '',
+          signinKey: '',
+          keyInputMode: 'file', // 'file' | 'paste'
+          uploadedFileName: '',
+          signinError: '',
+          signinNotice: '',
+          signingIn: false,
+
+          // Authenticated state (memory only)
+          sessionToken: null,
+          user: null,
+          keyBundle: null,
+          conversations: [],
+          previews: {},
+          loadingConversations: false,
+          activeConvId: null,
+          messages: [],
+          loadingMessages: false,
+          chatFilter: '',
+          draft: '',
+          sending: false,
+          sendError: '',
+          newChatOpen: false,
+          searchQuery: '',
+          searchResults: [],
+          searchLoading: false,
+          searchError: '',
+          inspectCiphertext: false,
+          securityOpen: false,
+          safetyNumber: '',
+          copiedField: null,
+          onlineUsers: new Set(),
+        };
+
+        let ws = null;
+        let wsClosedManually = false;
+        let wsReconnectTimer = null;
+        let checkTimer = null;
+        let searchTimer = null;
+
+        function formatMsgTime(iso) {
+          const d = new Date(iso);
+          if (Number.isNaN(d.getTime())) return '';
+          return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        }
+
+        function formatSidebarTime(iso) {
+          if (!iso) return '';
+          const d = new Date(iso);
+          if (Number.isNaN(d.getTime())) return '';
+          const now = new Date();
+          const same =
+            d.getFullYear() === now.getFullYear() &&
+            d.getMonth() === now.getMonth() &&
+            d.getDate() === now.getDate();
+          return same
+            ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+        }
+
+        function formatDateHeading(iso) {
+          const d = new Date(iso);
+          if (Number.isNaN(d.getTime())) return '';
+          const now = new Date();
+          if (
+            d.getFullYear() === now.getFullYear() &&
+            d.getMonth() === now.getMonth() &&
+            d.getDate() === now.getDate()
+          ) {
+            return 'Today';
+          }
+          const y = new Date(now);
+          y.setDate(now.getDate() - 1);
+          if (
+            d.getFullYear() === y.getFullYear() &&
+            d.getMonth() === y.getMonth() &&
+            d.getDate() === y.getDate()
+          ) {
+            return 'Yesterday';
+          }
+          return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+        }
+
+        function createAvatar(username, size, online) {
+          let hash = 0;
+          const lower = (username || '').toLowerCase();
+          for (let i = 0; i < lower.length; i++) hash = (hash * 31 + lower.charCodeAt(i)) >>> 0;
+          const pal = AVATAR_PALETTES[hash % AVATAR_PALETTES.length];
+          const initials = (username || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 2) || '??';
+          const el = h('div', {
+            className: `avatar avatar-${size || 'md'}`,
+            text: initials,
+          });
+          el.style.background = pal.bg;
+          el.style.color = pal.fg;
+          if (online) {
+            el.appendChild(h('span', { className: 'presence-dot', title: 'Online', 'aria-label': 'Online' }));
+          }
+          return el;
+        }
+
+        async function decryptOne(msg, peer) {
+          try {
+            const plaintext = await decryptMessage({
+              ciphertext: msg.ciphertext,
+              iv: msg.iv,
+              myEncPrivateKey: state.keyBundle.encPrivateKey,
+              peerEncPublicKey: peer.encPublicKey,
+              conversationId: msg.conversationId,
+              senderUsername: msg.senderUsername,
+              recipientUsername: msg.recipientUsername,
+              clientMsgId: msg.clientMsgId,
+            });
+            return { ...msg, plaintext, decryptionError: null };
+          } catch {
+            return {
+              ...msg,
+              plaintext: '',
+              decryptionError: 'Unable to verify or decrypt this message with your current key.',
+            };
+          }
+        }
+
+        async function refreshConversations() {
+          if (!state.sessionToken) return;
+          try {
+            const res = await api.listConversations(state.sessionToken, state.user.username);
+            state.conversations = res.conversations || [];
+            for (const c of state.conversations) {
+              if (c.peer && c.peer.online) state.onlineUsers.add(c.peer.username);
+              if (c.lastMessage) {
+                decryptOne(c.lastMessage, c.peer).then((dec) => {
+                  state.previews[c.id] = dec.decryptionError ? 'Could not decrypt message' : dec.plaintext;
+                  render();
+                });
+              }
+            }
+          } catch {
+            // Keep existing state quietly.
+          } finally {
+            state.loadingConversations = false;
+            render();
+          }
+        }
+
+        async function openConversationById(convId) {
+          const conv = state.conversations.find((c) => c.id === convId);
+          if (!conv) return;
+          state.activeConvId = convId;
+          state.loadingMessages = true;
+          state.sendError = '';
+          state.securityOpen = false;
+          state.safetyNumber = await computeSafetyNumber(state.user.keyFingerprint, conv.peer.keyFingerprint);
+          render();
+          try {
+            const res = await api.listMessages(convId, state.sessionToken);
+            const dec = await Promise.all((res.messages || []).map((m) => decryptOne(m, conv.peer)));
+            if (state.activeConvId === convId) {
+              state.messages = dec;
+              conv.unreadCount = 0;
+            }
+          } catch (err) {
+            state.sendError = err.message || 'Failed to load messages.';
+          } finally {
+            state.loadingMessages = false;
+            render();
+            scrollMessagesToBottom();
+            const composer = document.getElementById('composer-input');
+            if (composer) composer.focus();
+          }
+        }
+
+        function scrollMessagesToBottom() {
+          const box = document.getElementById('messages-scroll');
+          if (box) box.scrollTop = box.scrollHeight;
+        }
+
+        async function handleIncomingMessage(msg) {
+          let conv = state.conversations.find((c) => c.id === msg.conversationId);
+          if (!conv) {
+            await refreshConversations();
+            conv = state.conversations.find((c) => c.id === msg.conversationId);
+            if (!conv) return;
+          }
+          const dec = await decryptOne(msg, conv.peer);
+          state.previews[msg.conversationId] = dec.decryptionError ? 'Could not decrypt message' : dec.plaintext;
+          conv.lastMessageAt = msg.createdAt;
+          conv.lastMessage = msg;
+
+          const isActive = state.activeConvId === msg.conversationId;
+          if (isActive) {
+            const exists = state.messages.some(
+              (m) => m.id === dec.id || (m.clientMsgId === dec.clientMsgId && m.senderUsername === dec.senderUsername),
+            );
+            if (!exists) state.messages.push(dec);
+            conv.unreadCount = 0;
+            if (msg.senderUsername !== state.user.username && ws && ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: 'conversation:read', conversationId: msg.conversationId }));
+            }
+          } else if (msg.senderUsername !== state.user.username) {
+            conv.unreadCount = (conv.unreadCount || 0) + 1;
+          }
+
+          state.conversations.sort((a, b) =>
+            (b.lastMessageAt || b.createdAt).localeCompare(a.lastMessageAt || a.createdAt),
+          );
+          render();
+          if (isActive) scrollMessagesToBottom();
+        }
+
+        function connectWebSocket() {
+          if (IS_FILE_MODE || !state.sessionToken) return;
+          wsClosedManually = false;
+          let attempt = 0;
+
+          function open() {
+            if (wsClosedManually || !state.sessionToken) return;
+            const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const socket = new WebSocket(`${proto}//${window.location.host}/ws`);
+            ws = socket;
+
+            socket.addEventListener('open', () => {
+              attempt = 0;
+              socket.send(JSON.stringify({ type: 'auth', token: state.sessionToken }));
+            });
+
+            socket.addEventListener('message', (evt) => {
+              let data;
+              try {
+                data = JSON.parse(String(evt.data));
+              } catch {
+                return;
+              }
+              if (data.type === 'auth:ok') {
+                state.onlineUsers = new Set(data.onlineUsers || []);
+                refreshConversations();
+              } else if (data.type === 'presence:update') {
+                if (data.online) state.onlineUsers.add(data.username);
+                else state.onlineUsers.delete(data.username);
+                render();
+              } else if (data.type === 'message:new' || data.type === 'message:ack') {
+                handleIncomingMessage(data.message);
+              } else if (data.type === 'error') {
+                state.sendError = data.error || 'Message delivery error.';
+                render();
+              }
+            });
+
+            socket.addEventListener('close', () => {
+              if (ws === socket) ws = null;
+              if (wsClosedManually) return;
+              const delay = Math.min(1000 * Math.pow(2, attempt), 12000);
+              attempt++;
+              wsReconnectTimer = setTimeout(open, delay);
+            });
+          }
+
+          open();
+        }
+
+        function disconnectWebSocket() {
+          wsClosedManually = true;
+          if (wsReconnectTimer) {
+            clearTimeout(wsReconnectTimer);
+            wsReconnectTimer = null;
+          }
+          if (ws) {
+            ws.close();
+            ws = null;
+          }
+        }
+
+        function signOut() {
+          const token = state.sessionToken;
+          disconnectWebSocket();
+          if (token) api.logout(token);
+          state.sessionToken = null;
+          state.user = null;
+          state.keyBundle = null;
+          state.conversations = [];
+          state.previews = {};
+          state.activeConvId = null;
+          state.messages = [];
+          state.draft = '';
+          state.securityOpen = false;
+          state.newChatOpen = false;
+          state.inspectCiphertext = false;
+          state.onlineUsers = new Set();
+          state.mode = 'signin';
+          state.signinKey = '';
+          state.uploadedFileName = '';
+          state.signinNotice = '';
+          state.signinError = '';
+          render();
+        }
+
+        // ---------- Username Check & User Search ----------
+        function triggerUsernameCheck(raw) {
+          state.regUsername = raw;
+          state.regError = '';
+          clearTimeout(checkTimer);
+          const u = normalizeUsername(raw);
+          if (!u) {
+            state.regChecking = false;
+            state.regNameStatus = null;
+            renderAuthStatusOnly();
+            return;
+          }
+          if (!USERNAME_REGEX.test(u)) {
+            state.regChecking = false;
+            state.regNameStatus = {
+              checkedFor: u,
+              available: false,
+              reason: 'Use 3–24 lowercase letters, numbers, dots, hyphens, or underscores.',
+            };
+            renderAuthStatusOnly();
+            return;
+          }
+          state.regChecking = true;
+          renderAuthStatusOnly();
+          checkTimer = setTimeout(async () => {
+            try {
+              const res = await api.checkUsername(u);
+              if (normalizeUsername(state.regUsername) !== u) return;
+              state.regNameStatus = {
+                checkedFor: res.username,
+                available: res.available,
+                reason: res.reason,
+              };
+            } catch {
+              if (normalizeUsername(state.regUsername) !== u) return;
+              state.regNameStatus = {
+                checkedFor: u,
+                available: false,
+                reason: 'Could not verify username availability right now.',
+              };
+            } finally {
+              if (normalizeUsername(state.regUsername) === u) {
+                state.regChecking = false;
+                renderAuthStatusOnly();
+              }
+            }
+          }, 260);
+        }
+
+        function renderAuthStatusOnly() {
+          const helper = document.getElementById('reg-username-helper');
+          const suffix = document.getElementById('reg-username-suffix');
+          const genBtn = document.getElementById('reg-generate-btn');
+          const u = normalizeUsername(state.regUsername);
+          const ready =
+            !state.regChecking &&
+            state.regNameStatus &&
+            state.regNameStatus.checkedFor === u &&
+            state.regNameStatus.available;
+          if (genBtn) genBtn.disabled = !ready || state.generating;
+          if (suffix) {
+            suffix.textContent = '';
+            if (state.regChecking) suffix.appendChild(iconEl('spinner', '#525e63'));
+            else if (state.regNameStatus && state.regNameStatus.checkedFor === u) {
+              suffix.appendChild(iconEl(state.regNameStatus.available ? 'checkCircle' : 'alert', state.regNameStatus.available ? '#16a34a' : '#b91c1c'));
+            }
+          }
+          if (helper) {
+            helper.className = 'helper';
+            if (state.regChecking) helper.textContent = 'Checking availability...';
+            else if (state.regNameStatus && state.regNameStatus.checkedFor === u) {
+              if (state.regNameStatus.available) {
+                helper.className = 'helper helper-ok';
+                helper.textContent = `@${u} is available`;
+              } else {
+                helper.className = 'helper helper-err';
+                helper.textContent = state.regNameStatus.reason || 'Username unavailable.';
+              }
+            } else {
+              helper.textContent = '3–24 characters · letters, numbers, dots, hyphens, underscores';
+            }
+          }
+        }
+
+        function triggerUserSearch(q) {
+          state.searchQuery = q;
+          clearTimeout(searchTimer);
+          state.searchLoading = true;
+          state.searchError = '';
+          renderSearchResultsOnly();
+          searchTimer = setTimeout(async () => {
+            try {
+              const res = await api.searchUsers(q, state.sessionToken, state.user.username);
+              state.searchResults = res.users || [];
+            } catch (err) {
+              state.searchError = err.message || 'Search failed.';
+            } finally {
+              state.searchLoading = false;
+              renderSearchResultsOnly();
+            }
+          }, 160);
+        }
+
+        function renderSearchResultsOnly() {
+          const box = document.getElementById('modal-search-results');
+          if (!box) return;
+          box.textContent = '';
+          if (state.searchError) {
+            box.appendChild(h('p', { className: 'helper helper-err', text: state.searchError }));
+            return;
+          }
+          if (state.searchLoading && state.searchResults.length === 0) {
+            box.appendChild(h('div', { className: 'empty-mini' }, h('p', { text: 'Searching...' })));
+            return;
+          }
+          if (state.searchResults.length === 0) {
+            box.appendChild(
+              h(
+                'div',
+                { className: 'empty-mini' },
+                h('p', {
+                  text: state.searchQuery.trim()
+                    ? `No users matching "@${state.searchQuery.trim()}"`
+                    : 'No other accounts yet',
+                }),
+                h('span', {
+                  text: state.searchQuery.trim()
+                    ? 'Double-check the exact username spelling.'
+                    : 'Open a second tab and create another account to start an encrypted chat.',
+                }),
+              ),
+            );
+            return;
+          }
+          for (const u of state.searchResults) {
+            const isOnline = state.onlineUsers.has(u.username) || Boolean(u.online);
+            const row = h(
+              'button',
+              {
+                type: 'button',
+                className: 'conv-item',
+                onClick: async () => {
+                  state.newChatOpen = false;
+                  try {
+                    const res = await api.openConversation(u.username, state.sessionToken, state.user.username);
+                    const conv = res.conversation;
+                    if (!state.conversations.some((c) => c.id === conv.id)) {
+                      state.conversations.unshift(conv);
+                    }
+                    await openConversationById(conv.id);
+                  } catch (err) {
+                    state.sendError = err.message || 'Could not open conversation.';
+                    render();
+                  }
+                },
+              },
+              createAvatar(u.username, 'md', isOnline),
+              h(
+                'div',
+                { className: 'conv-body' },
+                h(
+                  'div',
+                  { className: 'conv-top' },
+                  h('span', { className: 'conv-name', text: `@${u.username}` }),
+                  isOnline ? h('span', { style: 'font-size:12px;color:#15803d;', text: 'Online' }) : null,
+                ),
+                h('p', {
+                  className: 'conv-preview mono tabular',
+                  style: 'font-size:11px;margin-top:2px;',
+                  text: formatFpShort(u.keyFingerprint),
+                }),
+              ),
+            );
+            box.appendChild(row);
+          }
+        }
+
+        // ---------- Render Auth Screen ----------
+        function renderAuth() {
+          const aside = h(
+            'aside',
+            { className: 'auth-aside' },
+            h(
+              'div',
+              null,
+              h(
+                'div',
+                { className: 'brand-row' },
+                h('div', { className: 'brand-icon brand-icon-dark' }, iconEl('lock')),
+                h('span', { className: 'brand-wordmark', text: 'Keylock' }),
+              ),
+              h('h1', { className: 'aside-headline', text: 'Private conversations only your key can unlock.' }),
+              h('p', {
+                className: 'aside-copy',
+                text: 'Every account is secured by a 10,000-character private key generated on your device. The server stores only your public keys and encrypted message ciphertext.',
+              }),
+              h(
+                'div',
+                { className: 'aside-list' },
+                h(
+                  'div',
+                  { className: 'aside-item' },
+                  h('div', { className: 'aside-item-icon' }, iconEl('key')),
+                  h(
+                    'div',
+                    null,
+                    h('h2', { text: 'Local key generation' }),
+                    h('p', {
+                      text: 'Your 10,000-character key derives separate P-256 signing and encryption keys entirely inside this browser.',
+                    }),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'aside-item' },
+                  h('div', { className: 'aside-item-icon' }, iconEl('shield')),
+                  h(
+                    'div',
+                    null,
+                    h('h2', { text: 'Challenge-response sign-in' }),
+                    h('p', {
+                      text: 'Signing in proves ownership with a cryptographic signature. Your private key never leaves your device.',
+                    }),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'aside-item' },
+                  h('div', { className: 'aside-item-icon' }, iconEl('lock')),
+                  h(
+                    'div',
+                    null,
+                    h('h2', { text: 'Zero-knowledge encryption' }),
+                    h('p', {
+                      text: 'Messages are encrypted with AES-256-GCM before transmission. Not even the server can read them.',
+                    }),
+                  ),
+                ),
+              ),
+            ),
+            h('p', {
+              className: 'aside-foot',
+              text: 'ECDH P-256 key agreement · ECDSA P-256 authentication · AES-256-GCM encryption',
+            }),
+          );
+
+          const card = h('section', { className: 'card' });
+
+          if (state.mode === 'register') {
+            if (state.regStep === 'username') {
+              const u = normalizeUsername(state.regUsername);
+              const isReady =
+                !state.regChecking &&
+                state.regNameStatus &&
+                state.regNameStatus.checkedFor === u &&
+                state.regNameStatus.available;
+
+              const form = h(
+                'form',
+                {
+                  novalidate: true,
+                  onSubmit: async (e) => {
+                    e.preventDefault();
+                    const uname = normalizeUsername(state.regUsername);
+                    if (
+                      state.regChecking ||
+                      !state.regNameStatus ||
+                      state.regNameStatus.checkedFor !== uname ||
+                      !state.regNameStatus.available
+                    ) {
+                      return;
+                    }
+                    state.generating = true;
+                    state.regError = '';
+                    render();
+                    try {
+                      const key10k = generateMasterPrivateKey();
+                      const bundle = await deriveKeyBundle(uname, key10k);
+                      state.generatedKey = key10k;
+                      state.pendingBundle = bundle;
+                      state.downloaded = false;
+                      state.confirmedSaved = false;
+                      state.showFullKey = false;
+                      state.regStep = 'key';
+                    } catch (err) {
+                      state.regError = err.message || 'Failed to generate cryptographic key.';
+                    } finally {
+                      state.generating = false;
+                      render();
+                    }
+                  },
+                },
+                h('h2', { className: 'card-title', text: 'Claim a unique username' }),
+                h('p', {
+                  className: 'card-desc',
+                  text: 'No email or password required. Pick a unique handle and generate your private 10,000-character cryptographic key.',
+                }),
+                h(
+                  'div',
+                  { className: 'field' },
+                  h('label', { className: 'label', for: 'reg-username', text: 'Username' }),
+                  h(
+                    'div',
+                    { className: 'input-wrap' },
+                    h('span', { className: 'input-prefix', 'aria-hidden': 'true', text: '@' }),
+                    h('input', {
+                      id: 'reg-username',
+                      type: 'text',
+                      className: 'input input-with-prefix',
+                      placeholder: 'alex.chen',
+                      autocomplete: 'username',
+                      spellcheck: 'false',
+                      maxlength: '24',
+                      value: state.regUsername,
+                      onInput: (e) => triggerUsernameCheck(e.target.value),
+                    }),
+                    h('div', { id: 'reg-username-suffix', className: 'input-suffix' }),
+                  ),
+                  h('div', { id: 'reg-username-helper', className: 'helper' }),
+                ),
+                state.regError
+                  ? h('div', { className: 'alert alert-err', role: 'alert' }, iconEl('alert'), h('span', { text: state.regError }))
+                  : null,
+                h(
+                  'button',
+                  {
+                    id: 'reg-generate-btn',
+                    type: 'submit',
+                    className: 'btn btn-primary btn-full',
+                    style: 'margin-top:24px;',
+                    disabled: !isReady || state.generating,
+                  },
+                  state.generating ? iconEl('spinner') : null,
+                  h('span', { text: state.generating ? 'Generating 10,000-character key...' : 'Generate private key' }),
+                  state.generating ? null : iconEl('arrow'),
+                ),
+              );
+              card.appendChild(form);
+              setTimeout(renderAuthStatusOnly, 0);
+            } else {
+              // Step 2: Mandatory Download Gate
+              const uname = normalizeUsername(state.regUsername);
+              const key = state.generatedKey;
+              const previewContent = state.showFullKey
+                ? [document.createTextNode(key)]
+                : [
+                    h('span', { text: key.slice(0, 128) }),
+                    h('span', {
+                      style: 'margin:0 6px;color:#7d8a8f;',
+                      text: `… ${(key.length - 256).toLocaleString()} characters hidden …`,
+                    }),
+                    h('span', { text: key.slice(-128) }),
+                  ];
+
+              card.appendChild(
+                h(
+                  'div',
+                  null,
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'link-btn back-link',
+                      onClick: () => {
+                        state.generatedKey = '';
+                        state.pendingBundle = null;
+                        state.downloaded = false;
+                        state.confirmedSaved = false;
+                        state.showFullKey = false;
+                        state.regError = '';
+                        state.regStep = 'username';
+                        render();
+                      },
+                    },
+                    iconEl('back'),
+                    h('span', { text: 'Change username' }),
+                  ),
+                  h('h2', { className: 'card-title', text: 'Download your private key' }),
+                  h(
+                    'div',
+                    { className: 'meta-row tabular' },
+                    h('span', { text: `@${uname}` }),
+                    h('span', { 'aria-hidden': 'true', text: '·' }),
+                    h('span', { text: `${key.length.toLocaleString()} characters` }),
+                    h('span', { 'aria-hidden': 'true', text: '·' }),
+                    h('span', { text: 'Generated locally' }),
+                  ),
+                  h('p', {
+                    className: 'card-desc',
+                    style: 'margin-top:16px;',
+                    text: 'This file acts as your permanent private key. Only your public key is sent to the server, so a lost key cannot be recovered.',
+                  }),
+                  h(
+                    'div',
+                    { className: 'key-box' },
+                    h(
+                      'div',
+                      { className: 'key-box-head' },
+                      h('span', {
+                        style: 'font-size:12px;font-weight:500;color:#525e63;',
+                        text: `Key preview (${key.length.toLocaleString()} chars)`,
+                      }),
+                      h(
+                        'div',
+                        { className: 'key-box-actions' },
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'link-btn',
+                            onClick: () => {
+                              state.showFullKey = !state.showFullKey;
+                              render();
+                            },
+                          },
+                          h('span', { text: state.showFullKey ? 'Compact' : 'Show all' }),
+                        ),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'link-btn',
+                            onClick: async () => {
+                              try {
+                                await navigator.clipboard.writeText(key);
+                                state.copiedKey = true;
+                                render();
+                                setTimeout(() => {
+                                  state.copiedKey = false;
+                                  render();
+                                }, 1800);
+                              } catch {
+                                state.regError = 'Clipboard blocked. Please use Download key file.';
+                                render();
+                              }
+                            },
+                          },
+                          iconEl(state.copiedKey ? 'check' : 'copy'),
+                          h('span', { text: state.copiedKey ? 'Copied' : 'Copy' }),
+                        ),
+                      ),
+                    ),
+                    h('div', { className: 'key-preview' }, ...previewContent),
+                    state.pendingBundle
+                      ? h(
+                          'div',
+                          { className: 'key-fp-row' },
+                          h('span', { text: 'Public fingerprint' }),
+                          h('span', {
+                            className: 'mono tabular',
+                            style: 'font-weight:500;color:#111618;',
+                            text: formatFpShort(state.pendingBundle.keyFingerprint),
+                          }),
+                        )
+                      : null,
+                  ),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: `btn btn-full ${state.downloaded ? 'btn-soft' : 'btn-primary'}`,
+                      style: 'margin-top:20px;',
+                      onClick: () => {
+                        downloadKeyFile(uname, key);
+                        state.downloaded = true;
+                        render();
+                      },
+                    },
+                    iconEl(state.downloaded ? 'check' : 'download'),
+                    h('span', {
+                      text: state.downloaded ? 'Key file downloaded (download again)' : 'Download key file (.txt)',
+                    }),
+                  ),
+                  h(
+                    'label',
+                    { className: `checkbox-row ${state.downloaded ? '' : 'disabled'}` },
+                    h('input', {
+                      type: 'checkbox',
+                      disabled: !state.downloaded,
+                      checked: state.confirmedSaved,
+                      onChange: (e) => {
+                        state.confirmedSaved = e.target.checked;
+                        render();
+                      },
+                    }),
+                    h('span', {
+                      text: 'I have saved my private key file safely and understand that Keylock cannot recover it.',
+                    }),
+                  ),
+                  state.regError
+                    ? h('div', { className: 'alert alert-err', role: 'alert' }, iconEl('alert'), h('span', { text: state.regError }))
+                    : null,
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'btn btn-dark btn-full',
+                      style: 'margin-top:20px;',
+                      disabled: !state.downloaded || !state.confirmedSaved || state.registering,
+                      onClick: async () => {
+                        state.registering = true;
+                        state.regError = '';
+                        render();
+                        try {
+                          const b = state.pendingBundle;
+                          const proofMsg = `keylock-register-v2:${b.username}:${b.authPublicKey.x}:${b.authPublicKey.y}:${b.encPublicKey.x}:${b.encPublicKey.y}:${b.keyFingerprint}`;
+                          const proofSignature = await signText(b.authPrivateKey, proofMsg);
+                          await api.register({
+                            username: b.username,
+                            authPublicKey: b.authPublicKey,
+                            encPublicKey: b.encPublicKey,
+                            keyFingerprint: b.keyFingerprint,
+                            proofSignature,
+                          });
+                          const created = b.username;
+                          state.generatedKey = '';
+                          state.pendingBundle = null;
+                          state.downloaded = false;
+                          state.confirmedSaved = false;
+                          state.showFullKey = false;
+                          state.regUsername = '';
+                          state.regStep = 'username';
+                          state.signinUsername = created;
+                          state.signinKey = '';
+                          state.uploadedFileName = '';
+                          state.signinError = '';
+                          state.signinNotice = `Account @${created} created. Sign in below using your downloaded 10,000-character key file.`;
+                          state.mode = 'signin';
+                        } catch (err) {
+                          state.regError = err.message || 'Registration failed.';
+                        } finally {
+                          state.registering = false;
+                          render();
+                        }
+                      },
+                    },
+                    state.registering ? iconEl('spinner') : null,
+                    h('span', {
+                      text: state.registering ? 'Registering public key...' : 'Complete registration & sign in',
+                    }),
+                    state.registering ? null : iconEl('arrow'),
+                  ),
+                ),
+              );
+            }
+          } else {
+            // Sign In View
+            const cleanedLen = normalizeKey(state.signinKey).length;
+            const handleFile = async (file) => {
+              if (!file) return;
+              state.signinError = '';
+              if (file.size > 256 * 1024) {
+                state.signinError = 'This file is too large to be a Keylock private key.';
+                render();
+                return;
+              }
+              try {
+                const text = await file.text();
+                const clean = normalizeKey(text);
+                state.signinKey = clean;
+                state.uploadedFileName = file.name;
+                if (clean.length !== PRIVATE_KEY_LENGTH) {
+                  state.signinError = `File loaded, but contains ${clean.length.toLocaleString()} characters (expected ${PRIVATE_KEY_LENGTH.toLocaleString()}).`;
+                }
+              } catch {
+                state.signinError = 'Could not read the selected file.';
+              }
+              render();
+            };
+
+            const fileInput = h('input', {
+              id: 'signin-file-input',
+              type: 'file',
+              accept: '.txt,.key,text/plain',
+              className: 'sr-only',
+              onChange: (e) => {
+                handleFile(e.target.files[0]);
+                e.target.value = '';
+              },
+            });
+
+            const dropzone = h(
+              'div',
+              {
+                className: `dropzone ${state.uploadedFileName && cleanedLen === PRIVATE_KEY_LENGTH ? 'loaded' : ''}`,
+                role: 'button',
+                tabindex: '0',
+                onClick: () => fileInput.click(),
+                onKeydown: (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    fileInput.click();
+                  }
+                },
+                onDragover: (e) => {
+                  e.preventDefault();
+                  dropzone.classList.add('drag');
+                },
+                onDragleave: () => dropzone.classList.remove('drag'),
+                onDrop: (e) => {
+                  e.preventDefault();
+                  dropzone.classList.remove('drag');
+                  handleFile(e.dataTransfer.files[0]);
+                },
+              },
+              fileInput,
+              state.uploadedFileName
+                ? iconEl('fileKey', cleanedLen === PRIVATE_KEY_LENGTH ? '#0f5c4d' : '#b91c1c')
+                : iconEl('upload', '#525e63'),
+              h('p', {
+                className: 'dropzone-title',
+                text: state.uploadedFileName || 'Choose or drop your key file',
+              }),
+              h('p', {
+                className: 'dropzone-sub tabular',
+                text: state.uploadedFileName
+                  ? `${cleanedLen.toLocaleString()} / ${PRIVATE_KEY_LENGTH.toLocaleString()} characters · click to replace`
+                  : 'Read locally in your browser (.txt or .key)',
+              }),
+            );
+
+            const keyControl =
+              state.keyInputMode === 'file'
+                ? dropzone
+                : h(
+                    'div',
+                    null,
+                    h('textarea', {
+                      id: 'signin-paste-input',
+                      rows: '4',
+                      className: 'textarea mono',
+                      spellcheck: 'false',
+                      autocomplete: 'off',
+                      placeholder: 'Paste your 10,000-character private key...',
+                      value: state.signinKey,
+                      onInput: (e) => {
+                        state.signinKey = e.target.value;
+                        state.uploadedFileName = '';
+                        const counter = document.getElementById('signin-key-counter');
+                        const len = normalizeKey(state.signinKey).length;
+                        if (counter) {
+                          counter.textContent = `${len.toLocaleString()} / ${PRIVATE_KEY_LENGTH.toLocaleString()} chars`;
+                          counter.style.color = len === PRIVATE_KEY_LENGTH ? '#15803d' : '';
+                          counter.style.fontWeight = len === PRIVATE_KEY_LENGTH ? '600' : '';
+                        }
+                        const btn = document.getElementById('signin-submit-btn');
+                        if (btn) btn.disabled = state.signingIn || !state.signinUsername.trim() || len === 0;
+                      },
+                    }),
+                    h(
+                      'div',
+                      {
+                        className: 'tabular',
+                        style: 'margin-top:6px;display:flex;justify-content:space-between;font-size:12px;color:#6b777c;',
+                      },
+                      h('span', { text: 'Never sent to the server' }),
+                      h('span', {
+                        id: 'signin-key-counter',
+                        style: cleanedLen === PRIVATE_KEY_LENGTH ? 'color:#15803d;font-weight:600;' : '',
+                        text: `${cleanedLen.toLocaleString()} / ${PRIVATE_KEY_LENGTH.toLocaleString()} chars`,
+                      }),
+                    ),
+                  );
+
+            const form = h(
+              'form',
+              {
+                novalidate: true,
+                onSubmit: async (e) => {
+                  e.preventDefault();
+                  state.signinError = '';
+                  state.signinNotice = '';
+                  const u = normalizeUsername(state.signinUsername);
+                  const clean = normalizeKey(state.signinKey);
+                  if (!USERNAME_REGEX.test(u)) {
+                    state.signinError = 'Enter a valid username.';
+                    render();
+                    return;
+                  }
+                  if (clean.length !== PRIVATE_KEY_LENGTH) {
+                    state.signinError = `Private key must be exactly ${PRIVATE_KEY_LENGTH.toLocaleString()} characters (currently ${clean.length.toLocaleString()}).`;
+                    render();
+                    return;
+                  }
+                  state.signingIn = true;
+                  render();
+                  try {
+                    const ch = await api.challenge(u);
+                    const bundle = await deriveKeyBundle(u, clean);
+                    const challengeMsg = `keylock-auth-v2:${ch.challengeId}:${ch.nonce}:${u}`;
+                    const signature = await signText(bundle.authPrivateKey, challengeMsg);
+                    const session = await api.verify({
+                      challengeId: ch.challengeId,
+                      username: u,
+                      signature,
+                    });
+                    state.signinKey = '';
+                    state.uploadedFileName = '';
+                    state.sessionToken = session.sessionToken;
+                    state.user = session.user;
+                    state.keyBundle = bundle;
+                    state.loadingConversations = true;
+                    render();
+                    connectWebSocket();
+                    refreshConversations();
+                  } catch (err) {
+                    state.signinError = err.message || 'Sign-in failed.';
+                  } finally {
+                    state.signingIn = false;
+                    render();
+                  }
+                },
+              },
+              h('h2', { className: 'card-title', text: 'Sign in with your key' }),
+              h('p', {
+                className: 'card-desc',
+                text: 'Your key stays on this device. We verify ownership with a signed one-time challenge.',
+              }),
+              state.signinNotice
+                ? h('div', { className: 'alert alert-ok' }, iconEl('checkCircle'), h('span', { text: state.signinNotice }))
+                : null,
+              h(
+                'div',
+                { className: 'field' },
+                h('label', { className: 'label', for: 'signin-username', text: 'Username' }),
+                h(
+                  'div',
+                  { className: 'input-wrap' },
+                  h('span', { className: 'input-prefix', 'aria-hidden': 'true', text: '@' }),
+                  h('input', {
+                    id: 'signin-username',
+                    type: 'text',
+                    className: 'input input-with-prefix',
+                    placeholder: 'alex.chen',
+                    autocomplete: 'username',
+                    spellcheck: 'false',
+                    maxlength: '24',
+                    value: state.signinUsername,
+                    onInput: (e) => {
+                      state.signinUsername = e.target.value;
+                      const btn = document.getElementById('signin-submit-btn');
+                      if (btn) {
+                        btn.disabled =
+                          state.signingIn ||
+                          !state.signinUsername.trim() ||
+                          normalizeKey(state.signinKey).length === 0;
+                      }
+                    },
+                  }),
+                ),
+              ),
+              h(
+                'div',
+                { className: 'field-compact' },
+                h(
+                  'div',
+                  { className: 'field-head' },
+                  h('label', { className: 'label', text: 'Private key' }),
+                  h(
+                    'div',
+                    { className: 'mini-tabs' },
+                    h('button', {
+                      type: 'button',
+                      className: `mini-tab ${state.keyInputMode === 'file' ? 'active' : ''}`,
+                      text: 'Upload file',
+                      onClick: () => {
+                        state.keyInputMode = 'file';
+                        render();
+                      },
+                    }),
+                    h('button', {
+                      type: 'button',
+                      className: `mini-tab ${state.keyInputMode === 'paste' ? 'active' : ''}`,
+                      text: 'Paste key',
+                      onClick: () => {
+                        state.keyInputMode = 'paste';
+                        render();
+                      },
+                    }),
+                  ),
+                ),
+                keyControl,
+              ),
+              state.signinError
+                ? h('div', { className: 'alert alert-err', role: 'alert' }, iconEl('alert'), h('span', { text: state.signinError }))
+                : null,
+              h(
+                'button',
+                {
+                  id: 'signin-submit-btn',
+                  type: 'submit',
+                  className: 'btn btn-primary btn-full',
+                  style: 'margin-top:24px;',
+                  disabled: state.signingIn || !state.signinUsername.trim() || cleanedLen === 0,
+                },
+                iconEl(state.signingIn ? 'spinner' : 'lock'),
+                h('span', {
+                  text: state.signingIn ? 'Verifying cryptographic signature...' : 'Sign in',
+                }),
+              ),
+            );
+            card.appendChild(form);
+          }
+
+          const main = h(
+            'main',
+            { className: 'auth-main' },
+            h(
+              'div',
+              { className: 'auth-container' },
+              h(
+                'div',
+                { className: 'brand-row mobile-brand' },
+                h('div', { className: 'brand-icon' }, iconEl('lock')),
+                h('span', { className: 'brand-wordmark', text: 'Keylock' }),
+              ),
+              IS_FILE_MODE
+                ? h('div', {
+                    className: 'offline-banner',
+                    text: 'Running in local file mode. Open through the server URL for live multi-device chat across users.',
+                  })
+                : null,
+              h(
+                'div',
+                { className: 'mode-tabs', role: 'tablist', 'aria-label': 'Authentication mode' },
+                h('button', {
+                  type: 'button',
+                  role: 'tab',
+                  'aria-selected': String(state.mode === 'register'),
+                  className: `mode-tab ${state.mode === 'register' ? 'active' : ''}`,
+                  text: 'Create account',
+                  onClick: () => {
+                    if (state.mode === 'register') return;
+                    state.regError = '';
+                    state.signinError = '';
+                    state.mode = 'register';
+                    render();
+                  },
+                }),
+                h('button', {
+                  type: 'button',
+                  role: 'tab',
+                  'aria-selected': String(state.mode === 'signin'),
+                  className: `mode-tab ${state.mode === 'signin' ? 'active' : ''}`,
+                  text: 'Sign in',
+                  onClick: () => {
+                    if (state.mode === 'signin') return;
+                    state.generatedKey = '';
+                    state.pendingBundle = null;
+                    state.regStep = 'username';
+                    state.regError = '';
+                    state.signinError = '';
+                    state.mode = 'signin';
+                    render();
+                  },
+                }),
+              ),
+              card,
+            ),
+          );
+
+          return h('div', { className: 'auth-layout' }, aside, main);
+        }
+
+        // ---------- Render Encrypted Chat Workspace ----------
+        function renderWorkspace() {
+          const activeConv = state.conversations.find((c) => c.id === state.activeConvId) || null;
+          const peerOnline = activeConv ? state.onlineUsers.has(activeConv.peer.username) : false;
+          const filtered = state.conversations.filter((c) =>
+            c.peer.username.includes(state.chatFilter.trim().toLowerCase()),
+          );
+
+          const convList = h('div', { className: 'conv-list' });
+          if (state.loadingConversations) {
+            convList.appendChild(h('div', { className: 'empty-mini' }, h('p', { text: 'Loading conversations...' })));
+          } else if (filtered.length === 0) {
+            convList.appendChild(
+              h(
+                'div',
+                { className: 'empty-mini' },
+                h('p', { text: state.chatFilter.trim() ? 'No matching chats' : 'No conversations yet' }),
+                h('span', {
+                  text: state.chatFilter.trim()
+                    ? 'Try a different username.'
+                    : 'Click the new chat icon above to search someone by username.',
+                }),
+                !state.chatFilter.trim()
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'btn btn-primary',
+                        style: 'margin-top:16px;font-size:12px;padding:8px 14px;',
+                        onClick: () => {
+                          state.newChatOpen = true;
+                          state.searchQuery = '';
+                          state.searchResults = [];
+                          render();
+                          triggerUserSearch('');
+                        },
+                      },
+                      iconEl('compose'),
+                      h('span', { text: 'New chat' }),
+                    )
+                  : null,
+              ),
+            );
+          } else {
+            for (const conv of filtered) {
+              const isSelected = conv.id === state.activeConvId;
+              const isOnline = state.onlineUsers.has(conv.peer.username);
+              const previewText = state.previews[conv.id];
+              convList.appendChild(
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: `conv-item ${isSelected ? 'active' : ''}`,
+                    onClick: () => openConversationById(conv.id),
+                  },
+                  createAvatar(conv.peer.username, 'md', isOnline),
+                  h(
+                    'div',
+                    { className: 'conv-body' },
+                    h(
+                      'div',
+                      { className: 'conv-top' },
+                      h('span', { className: 'conv-name', text: `@${conv.peer.username}` }),
+                      h('span', { className: 'conv-time tabular', text: formatSidebarTime(conv.lastMessageAt) }),
+                    ),
+                    h(
+                      'div',
+                      { className: 'conv-bottom' },
+                      h('p', {
+                        className: 'conv-preview',
+                        text: previewText || (conv.lastMessage ? 'Encrypted message' : 'No messages yet'),
+                      }),
+                      conv.unreadCount > 0
+                        ? h('span', { className: 'unread-badge tabular', text: String(conv.unreadCount) })
+                        : null,
+                    ),
+                  ),
+                ),
+              );
+            }
+          }
+
+          const sidebar = h(
+            'aside',
+            { className: 'sidebar' },
+            h(
+              'header',
+              { className: 'sidebar-header' },
+              h(
+                'div',
+                { className: 'brand-row' },
+                h('div', { className: 'brand-icon brand-icon-sm' }, iconEl('lock')),
+                h('span', { className: 'brand-wordmark', style: 'font-size:16px;', text: 'Keylock' }),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'icon-btn icon-btn-accent',
+                  title: 'New chat',
+                  'aria-label': 'New chat',
+                  onClick: () => {
+                    state.newChatOpen = true;
+                    state.searchQuery = '';
+                    state.searchResults = [];
+                    render();
+                    triggerUserSearch('');
+                  },
+                },
+                iconEl('compose'),
+              ),
+            ),
+            h(
+              'div',
+              { className: 'sidebar-search' },
+              h(
+                'div',
+                { className: 'search-wrap' },
+                h('span', { className: 'search-icon' }, iconEl('search')),
+                h('input', {
+                  type: 'text',
+                  className: 'search-input',
+                  placeholder: 'Filter conversations...',
+                  value: state.chatFilter,
+                  onInput: (e) => {
+                    state.chatFilter = e.target.value;
+                    render();
+                    const el = document.querySelector('.search-input');
+                    if (el) {
+                      el.focus();
+                      el.setSelectionRange(el.value.length, el.value.length);
+                    }
+                  },
+                }),
+              ),
+            ),
+            convList,
+            h(
+              'div',
+              { className: 'sidebar-footer' },
+              h(
+                'div',
+                { className: 'account-info' },
+                createAvatar(state.user.username, 'sm', false),
+                h(
+                  'div',
+                  { style: 'min-width:0;' },
+                  h('p', { className: 'account-name', text: `@${state.user.username}` }),
+                  h('p', { className: 'account-fp mono tabular', text: formatFpShort(state.user.keyFingerprint) }),
+                ),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'icon-btn icon-btn-danger',
+                  title: 'Sign out',
+                  'aria-label': 'Sign out',
+                  onClick: signOut,
+                },
+                iconEl('logout'),
+              ),
+            ),
+          );
+
+          const main = h('main', { className: 'chat-main' });
+
+          if (!activeConv) {
+            main.appendChild(
+              h(
+                'div',
+                { className: 'empty-state' },
+                h('div', { className: 'empty-icon' }, iconEl('lock')),
+                h('h1', { className: 'empty-title', text: 'End-to-end encrypted messaging' }),
+                h('p', {
+                  className: 'empty-desc',
+                  text: "Start a conversation by searching for another user's unique username. All messages are encrypted and decrypted strictly on your device.",
+                }),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'btn btn-primary',
+                    style: 'margin-top:24px;',
+                    onClick: () => {
+                      state.newChatOpen = true;
+                      state.searchQuery = '';
+                      state.searchResults = [];
+                      render();
+                      triggerUserSearch('');
+                    },
+                  },
+                  iconEl('compose'),
+                  h('span', { text: 'Start a new chat' }),
+                ),
+              ),
+            );
+          } else {
+            const msgInner = h('div', { className: 'messages-inner' });
+            if (state.loadingMessages) {
+              msgInner.appendChild(h('div', { className: 'empty-mini' }, iconEl('spinner')));
+            } else if (state.messages.length === 0) {
+              msgInner.appendChild(
+                h(
+                  'div',
+                  { className: 'empty-mini', style: 'padding:64px 20px;' },
+                  h('p', { text: `Encrypted channel with @${activeConv.peer.username}` }),
+                  h('span', {
+                    text: 'Messages sent here are encrypted locally with ECDH P-256 and AES-256-GCM. The server only relays unreadable ciphertext.',
+                  }),
+                ),
+              );
+            } else {
+              let prevDate = '';
+              for (const msg of state.messages) {
+                const heading = formatDateHeading(msg.createdAt);
+                if (heading !== prevDate) {
+                  msgInner.appendChild(h('div', { className: 'date-divider', text: heading }));
+                  prevDate = heading;
+                }
+                const isMine = msg.senderUsername === state.user.username;
+                const bubble = h(
+                  'div',
+                  { className: `bubble ${msg.decryptionError ? 'error' : isMine ? 'mine' : 'theirs'}` },
+                  h('p', { className: 'bubble-text', text: msg.decryptionError || msg.plaintext }),
+                  state.inspectCiphertext
+                    ? h(
+                        'div',
+                        { className: 'cipher-block' },
+                        h('p', { className: 'cipher-title', text: `Server ciphertext (${msg.algorithm})` }),
+                        h('p', { className: 'cipher-val', text: msg.ciphertext }),
+                        h('p', { className: 'cipher-val', style: 'margin-top:4px;opacity:0.8;', text: `IV: ${msg.iv}` }),
+                      )
+                    : null,
+                  h('div', { className: 'bubble-time tabular', text: formatMsgTime(msg.createdAt) }),
+                );
+                msgInner.appendChild(h('div', { className: `msg-row ${isMine ? 'mine' : 'theirs'}` }, bubble));
+              }
+            }
+
+            const sendCurrent = async () => {
+              if (state.sending || !activeConv) return;
+              const text = state.draft.trim();
+              if (!text) return;
+              if (text.length > MAX_MESSAGE_CHARS) {
+                state.sendError = `Messages are limited to ${MAX_MESSAGE_CHARS.toLocaleString()} characters.`;
+                render();
+                return;
+              }
+              state.sending = true;
+              state.sendError = '';
+              render();
+              try {
+                const clientMsgId = createClientMsgId();
+                const encrypted = await encryptMessage({
+                  plaintext: text,
+                  myEncPrivateKey: state.keyBundle.encPrivateKey,
+                  peerEncPublicKey: activeConv.peer.encPublicKey,
+                  conversationId: activeConv.id,
+                  senderUsername: state.user.username,
+                  recipientUsername: activeConv.peer.username,
+                  clientMsgId,
+                });
+
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                  ws.send(
+                    JSON.stringify({
+                      type: 'message:send',
+                      conversationId: activeConv.id,
+                      clientMsgId,
+                      ciphertext: encrypted.ciphertext,
+                      iv: encrypted.iv,
+                      algorithm: encrypted.algorithm,
+                    }),
+                  );
+                } else {
+                  const res = await api.sendMessage(
+                    {
+                      conversationId: activeConv.id,
+                      clientMsgId,
+                      ciphertext: encrypted.ciphertext,
+                      iv: encrypted.iv,
+                      algorithm: encrypted.algorithm,
+                    },
+                    state.sessionToken,
+                    state.user.username,
+                  );
+                  await handleIncomingMessage(res.message);
+                }
+                state.draft = '';
+              } catch (err) {
+                state.sendError = err.message || 'Failed to encrypt and send message.';
+              } finally {
+                state.sending = false;
+                render();
+                scrollMessagesToBottom();
+                const c = document.getElementById('composer-input');
+                if (c) c.focus();
+              }
+            };
+
+            const chatCol = h(
+              'div',
+              { className: 'chat-column' },
+              h(
+                'header',
+                { className: 'chat-header' },
+                h(
+                  'div',
+                  { className: 'chat-header-left' },
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'icon-btn mobile-back',
+                      'aria-label': 'Back to conversations',
+                      onClick: () => {
+                        state.activeConvId = null;
+                        state.securityOpen = false;
+                        render();
+                      },
+                    },
+                    iconEl('back'),
+                  ),
+                  createAvatar(activeConv.peer.username, 'md', peerOnline),
+                  h(
+                    'div',
+                    { style: 'min-width:0;' },
+                    h('p', { className: 'conv-name', text: `@${activeConv.peer.username}` }),
+                    h('p', {
+                      className: 'conv-preview',
+                      text: `${peerOnline ? 'Online' : 'Offline'} · End-to-end encrypted`,
+                    }),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'chat-header-right' },
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: `toggle-btn ${state.inspectCiphertext ? 'active' : ''}`,
+                      'aria-pressed': String(state.inspectCiphertext),
+                      onClick: () => {
+                        state.inspectCiphertext = !state.inspectCiphertext;
+                        render();
+                      },
+                    },
+                    iconEl('code'),
+                    h('span', {
+                      className: 'hide-sm',
+                      text: state.inspectCiphertext ? 'Hide ciphertext' : 'Inspect ciphertext',
+                    }),
+                  ),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: `icon-btn ${state.securityOpen ? 'active' : ''}`,
+                      title: 'Encryption details',
+                      'aria-label': 'Encryption details',
+                      onClick: () => {
+                        state.securityOpen = !state.securityOpen;
+                        render();
+                      },
+                    },
+                    iconEl('shield'),
+                  ),
+                ),
+              ),
+              h('div', { id: 'messages-scroll', className: 'messages-scroll' }, msgInner),
+              h(
+                'div',
+                { className: 'composer-bar' },
+                state.sendError
+                  ? h('p', { className: 'composer-err', role: 'alert', text: state.sendError })
+                  : null,
+                h(
+                  'form',
+                  {
+                    className: 'composer-form',
+                    onSubmit: (e) => {
+                      e.preventDefault();
+                      sendCurrent();
+                    },
+                  },
+                  h('textarea', {
+                    id: 'composer-input',
+                    rows: '1',
+                    className: 'composer-input',
+                    maxlength: String(MAX_MESSAGE_CHARS),
+                    placeholder: `Message @${activeConv.peer.username}...`,
+                    value: state.draft,
+                    onInput: (e) => {
+                      state.draft = e.target.value;
+                      const sendBtn = document.getElementById('composer-send-btn');
+                      if (sendBtn) sendBtn.disabled = state.sending || !state.draft.trim();
+                    },
+                    onKeydown: (e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        sendCurrent();
+                      }
+                    },
+                  }),
+                  h(
+                    'button',
+                    {
+                      id: 'composer-send-btn',
+                      type: 'submit',
+                      className: 'send-btn',
+                      'aria-label': 'Send encrypted message',
+                      disabled: state.sending || !state.draft.trim(),
+                    },
+                    iconEl(state.sending ? 'spinner' : 'send'),
+                  ),
+                ),
+              ),
+            );
+
+            main.appendChild(chatCol);
+
+            if (state.securityOpen) {
+              const copyBtn = (label, val) =>
+                h('button', {
+                  type: 'button',
+                  className: 'link-btn',
+                  text: state.copiedField === label ? 'Copied' : 'Copy',
+                  onClick: async () => {
+                    try {
+                      await navigator.clipboard.writeText(val);
+                      state.copiedField = label;
+                      render();
+                      setTimeout(() => {
+                        state.copiedField = null;
+                        render();
+                      }, 1600);
+                    } catch {
+                      // ignore
+                    }
+                  },
+                });
+
+              main.appendChild(
+                h(
+                  'div',
+                  {
+                    className: 'drawer-backdrop',
+                    onClick: (e) => {
+                      if (e.target === e.currentTarget) {
+                        state.securityOpen = false;
+                        render();
+                      }
+                    },
+                  },
+                  h(
+                    'aside',
+                    { className: 'drawer', 'aria-label': 'Encryption details' },
+                    h(
+                      'div',
+                      { className: 'drawer-head' },
+                      h('h3', { text: 'Encryption details' }),
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'icon-btn',
+                          'aria-label': 'Close encryption details',
+                          onClick: () => {
+                            state.securityOpen = false;
+                            render();
+                          },
+                        },
+                        iconEl('close'),
+                      ),
+                    ),
+                    h(
+                      'div',
+                      { className: 'drawer-body' },
+                      h(
+                        'div',
+                        { style: 'display:flex;align-items:center;gap:12px;' },
+                        createAvatar(activeConv.peer.username, 'lg', peerOnline),
+                        h(
+                          'div',
+                          { style: 'min-width:0;' },
+                          h('p', {
+                            className: 'conv-name',
+                            style: 'font-size:16px;',
+                            text: `@${activeConv.peer.username}`,
+                          }),
+                          h('p', {
+                            className: 'conv-preview',
+                            text: `${peerOnline ? 'Online' : 'Offline'} · End-to-end encrypted`,
+                          }),
+                        ),
+                      ),
+                      h(
+                        'div',
+                        { className: 'drawer-section' },
+                        h(
+                          'div',
+                          { style: 'display:flex;align-items:center;justify-content:space-between;' },
+                          h('span', { style: 'font-size:12px;font-weight:600;', text: 'Safety number' }),
+                          copyBtn('safety', state.safetyNumber),
+                        ),
+                        h('p', {
+                          className: 'card-desc',
+                          style: 'font-size:12px;',
+                          text: `Compare this code with @${activeConv.peer.username} out of band to confirm both public keys match.`,
+                        }),
+                        h('div', { className: 'fp-box tabular', text: state.safetyNumber }),
+                      ),
+                      h(
+                        'div',
+                        { className: 'drawer-section' },
+                        h('p', { style: 'margin:0;font-size:12px;font-weight:600;', text: 'Session protocol' }),
+                        h('p', {
+                          className: 'mono',
+                          style: 'margin:4px 0 0;font-size:11px;color:#525e63;',
+                          text: ENCRYPTION_ALGORITHM,
+                        }),
+                        h('p', {
+                          style: 'margin:4px 0 0;font-size:12px;color:#6b777c;',
+                          text: 'Identity verification: ECDSA P-256',
+                        }),
+                      ),
+                      h(
+                        'div',
+                        { className: 'drawer-section' },
+                        h(
+                          'div',
+                          { style: 'display:flex;align-items:center;justify-content:space-between;' },
+                          h('span', { style: 'font-size:12px;font-weight:600;', text: 'Peer key fingerprint' }),
+                          copyBtn('peer', activeConv.peer.keyFingerprint),
+                        ),
+                        h('div', {
+                          className: 'fp-box tabular',
+                          text: formatFpFull(activeConv.peer.keyFingerprint),
+                        }),
+                      ),
+                      h(
+                        'div',
+                        { className: 'drawer-section' },
+                        h(
+                          'div',
+                          { style: 'display:flex;align-items:center;justify-content:space-between;' },
+                          h('span', { style: 'font-size:12px;font-weight:600;', text: 'Your key fingerprint' }),
+                          copyBtn('me', state.user.keyFingerprint),
+                        ),
+                        h('div', {
+                          className: 'fp-box tabular',
+                          text: formatFpFull(state.user.keyFingerprint),
+                        }),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+          }
+
+          const shell = h(
+            'div',
+            { className: `app-shell ${activeConv ? 'has-active' : ''}` },
+            sidebar,
+            main,
+          );
+
+          if (state.newChatOpen) {
+            const modalInput = h('input', {
+              type: 'text',
+              className: 'input',
+              style: 'padding-left:36px;',
+              placeholder: 'Search by unique username...',
+              spellcheck: 'false',
+              value: state.searchQuery,
+              onInput: (e) => triggerUserSearch(e.target.value),
+            });
+
+            shell.appendChild(
+              h(
+                'div',
+                {
+                  className: 'modal-backdrop',
+                  role: 'dialog',
+                  'aria-modal': 'true',
+                  onClick: (e) => {
+                    if (e.target === e.currentTarget) {
+                      state.newChatOpen = false;
+                      render();
+                    }
+                  },
+                },
+                h(
+                  'div',
+                  { className: 'modal' },
+                  h(
+                    'div',
+                    { className: 'modal-head' },
+                    h('h2', { text: 'New encrypted chat' }),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'icon-btn',
+                        'aria-label': 'Close modal',
+                        onClick: () => {
+                          state.newChatOpen = false;
+                          render();
+                        },
+                      },
+                      iconEl('close'),
+                    ),
+                  ),
+                  h(
+                    'div',
+                    { className: 'modal-body' },
+                    h(
+                      'div',
+                      { className: 'search-wrap' },
+                      h('span', { className: 'search-icon' }, iconEl('search')),
+                      modalInput,
+                    ),
+                    h('div', { id: 'modal-search-results', className: 'search-results' }),
+                  ),
+                ),
+              ),
+            );
+            setTimeout(() => {
+              renderSearchResultsOnly();
+              modalInput.focus();
+            }, 0);
+          }
+
+          return shell;
+        }
+
+        function render() {
+          const root = document.getElementById('root');
+          root.textContent = '';
+          root.appendChild(state.sessionToken && state.user ? renderWorkspace() : renderAuth());
+        }
+
+        window.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && state.newChatOpen) {
+            state.newChatOpen = false;
+            render();
+          }
+        });
+
+        render();
+      })();
+    </script>
   </body>
 </html>

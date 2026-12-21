@@ -2,37 +2,37 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { ed25519 } from '@noble/curves/ed25519.js';
-import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
-import {
-  ENCRYPTION_ALGORITHM,
-  HEX_32BYTE_REGEX,
-  HEX_64BYTE_REGEX,
-  MAX_CIPHERTEXT_B64_CHARS,
-  USERNAME_REGEX,
-} from './src/shared/constants.ts';
-import {
-  buildAuthChallengeMessage,
-  buildConversationId,
-  buildRegistrationMessage,
-  normalizeUsername,
-} from './src/shared/protocol.ts';
-import type {
-  ConversationSummary,
-  EncryptedMessagePayload,
-  PublicUser,
-  WsClientEvent,
-  WsServerEvent,
-} from './src/shared/types.ts';
+
+interface P256PublicJwk {
+  kty: 'EC';
+  crv: 'P-256';
+  x: string;
+  y: string;
+}
 
 interface StoredUser {
   username: string;
-  authPublicKey: string;
-  encPublicKey: string;
+  authPublicKey: P256PublicJwk;
+  encPublicKey: P256PublicJwk;
   keyFingerprint: string;
+  createdAt: string;
+}
+
+interface PublicUser extends StoredUser {
+  online?: boolean;
+}
+
+interface EncryptedMessagePayload {
+  id: string;
+  conversationId: string;
+  clientMsgId: string;
+  senderUsername: string;
+  recipientUsername: string;
+  ciphertext: string;
+  iv: string;
+  algorithm: string;
   createdAt: string;
 }
 
@@ -68,19 +68,109 @@ interface AuthenticatedRequest extends Request {
   authTokenHash?: string;
 }
 
+type WsClientEvent =
+  | { type: 'auth'; token: string }
+  | {
+      type: 'message:send';
+      conversationId: string;
+      clientMsgId: string;
+      ciphertext: string;
+      iv: string;
+      algorithm: string;
+    }
+  | { type: 'conversation:read'; conversationId: string };
+
+type WsServerEvent =
+  | { type: 'auth:ok'; username: string; onlineUsers: string[] }
+  | { type: 'auth:error'; error: string }
+  | { type: 'message:new'; message: EncryptedMessagePayload }
+  | { type: 'message:ack'; clientMsgId: string; message: EncryptedMessagePayload }
+  | { type: 'presence:update'; username: string; online: boolean }
+  | { type: 'error'; error: string; clientMsgId?: string };
+
 const PORT = Number(process.env.PORT) || 3000;
 const CHALLENGE_TTL_MS = 60 * 1000;
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const DATA_DIR = path.resolve(process.cwd(), '.data');
-const STORE_PATH = path.resolve(DATA_DIR, 'store.json');
+const STORE_PATH = path.resolve(DATA_DIR, 'store-p256.json');
+const ENCRYPTION_ALGORITHM = 'ECDH-P256-HKDF-SHA256-AES-256-GCM';
+
+const USERNAME_REGEX = /^[a-z0-9][a-z0-9_.-]{2,23}$/;
+const B64U_32_REGEX = /^[A-Za-z0-9_-]{43}$/;
+const HEX_SHA256_REGEX = /^[0-9a-f]{64}$/;
+const HEX_SIG64_REGEX = /^[0-9a-f]{128}$/;
 const BASE64_REGEX = /^[A-Za-z0-9+/]+={0,2}$/;
 const CLIENT_MSG_ID_REGEX = /^[A-Za-z0-9_-]{8,64}$/;
+const MAX_CIPHERTEXT_B64_CHARS = 16000;
 
 const store: DataStore = loadStore();
 const challenges = new Map<string, ChallengeRecord>();
 const sessions = new Map<string, SessionRecord>();
 const userSockets = new Map<string, Set<WebSocket>>();
 const rateBuckets = new Map<string, { count: number; resetAtMs: number }>();
+
+function normalizeUsername(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+function buildConversationId(usernameA: string, usernameB: string): string {
+  const [first, second] = [normalizeUsername(usernameA), normalizeUsername(usernameB)].sort();
+  return `${first}__${second}`;
+}
+
+function computePublicFingerprint(authJwk: P256PublicJwk, encJwk: P256PublicJwk): string {
+  const canonical = `keylock-fp-v2:${authJwk.x}:${authJwk.y}:${encJwk.x}:${encJwk.y}`;
+  return crypto.createHash('sha256').update(canonical, 'utf8').digest('hex');
+}
+
+function buildRegistrationMessage(
+  username: string,
+  authJwk: P256PublicJwk,
+  encJwk: P256PublicJwk,
+  fingerprint: string,
+): string {
+  return `keylock-register-v2:${username}:${authJwk.x}:${authJwk.y}:${encJwk.x}:${encJwk.y}:${fingerprint}`;
+}
+
+function buildAuthChallengeMessage(challengeId: string, nonce: string, username: string): string {
+  return `keylock-auth-v2:${challengeId}:${nonce}:${username}`;
+}
+
+function isValidP256PublicJwk(value: unknown): value is P256PublicJwk {
+  if (!value || typeof value !== 'object') return false;
+  const obj = value as Record<string, unknown>;
+  // Never accept private key component "d" on the server.
+  if ('d' in obj) return false;
+  return (
+    obj.kty === 'EC' &&
+    obj.crv === 'P-256' &&
+    typeof obj.x === 'string' &&
+    B64U_32_REGEX.test(obj.x) &&
+    typeof obj.y === 'string' &&
+    B64U_32_REGEX.test(obj.y)
+  );
+}
+
+function verifyP256Signature(
+  pubJwk: P256PublicJwk,
+  message: string,
+  signatureHex: string,
+): boolean {
+  try {
+    const keyObj = crypto.createPublicKey({
+      key: { kty: 'EC', crv: 'P-256', x: pubJwk.x, y: pubJwk.y },
+      format: 'jwk',
+    });
+    return crypto.verify(
+      'sha256',
+      Buffer.from(message, 'utf8'),
+      { key: keyObj, dsaEncoding: 'ieee-p1363' },
+      Buffer.from(signatureHex, 'hex'),
+    );
+  } catch {
+    return false;
+  }
+}
 
 function ensureDataDir(): void {
   if (!fs.existsSync(DATA_DIR)) {
@@ -144,10 +234,7 @@ function toPublicUser(u: StoredUser): PublicUser {
   };
 }
 
-function buildConversationSummary(
-  conv: StoredConversation,
-  viewerUsername: string,
-): ConversationSummary | null {
+function buildConversationSummary(conv: StoredConversation, viewerUsername: string) {
   const peerUsername =
     conv.participants[0] === viewerUsername ? conv.participants[1] : conv.participants[0];
   const peer = store.users[peerUsername];
@@ -216,7 +303,10 @@ function sweepExpired(): void {
 setInterval(sweepExpired, 60 * 1000).unref();
 
 function checkRateLimit(req: Request, scope: string, maxRequests: number, windowMs: number): boolean {
-  const ip = (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() || req.ip || 'local';
+  const ip =
+    (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ||
+    req.ip ||
+    'local';
   const key = `${scope}:${ip}`;
   const now = Date.now();
   const existing = rateBuckets.get(key);
@@ -224,9 +314,7 @@ function checkRateLimit(req: Request, scope: string, maxRequests: number, window
     rateBuckets.set(key, { count: 1, resetAtMs: now + windowMs });
     return true;
   }
-  if (existing.count >= maxRequests) {
-    return false;
-  }
+  if (existing.count >= maxRequests) return false;
   existing.count++;
   return true;
 }
@@ -271,16 +359,11 @@ function storeAndBroadcastEncryptedMessage(params: {
   algorithm: string;
 }): { ok: true; message: EncryptedMessagePayload } | { ok: false; status: number; error: string } {
   const conv = store.conversations[params.conversationId];
-  if (!conv) {
-    return { ok: false, status: 404, error: 'Conversation not found.' };
-  }
+  if (!conv) return { ok: false, status: 404, error: 'Conversation not found.' };
   if (!conv.participants.includes(params.senderUsername)) {
     return { ok: false, status: 403, error: 'Not a participant in this conversation.' };
   }
-  if (
-    typeof params.clientMsgId !== 'string' ||
-    !CLIENT_MSG_ID_REGEX.test(params.clientMsgId)
-  ) {
+  if (typeof params.clientMsgId !== 'string' || !CLIENT_MSG_ID_REGEX.test(params.clientMsgId)) {
     return { ok: false, status: 400, error: 'Invalid message identifier.' };
   }
   if (
@@ -300,7 +383,6 @@ function storeAndBroadcastEncryptedMessage(params: {
   }
 
   const list = store.messages[conv.id] ?? (store.messages[conv.id] = []);
-  // Idempotent guard: deduplicate retries by clientMsgId + senderUsername.
   const existing = list.find(
     (m) => m.clientMsgId === params.clientMsgId && m.senderUsername === params.senderUsername,
   );
@@ -327,9 +409,7 @@ function storeAndBroadcastEncryptedMessage(params: {
   };
 
   list.push(message);
-  if (list.length > 5000) {
-    list.splice(0, list.length - 5000);
-  }
+  if (list.length > 5000) list.splice(0, list.length - 5000);
   conv.lastMessageAt = nowIso;
   conv.lastReadBy = conv.lastReadBy || {};
   conv.lastReadBy[params.senderUsername] = nowIso;
@@ -337,7 +417,6 @@ function storeAndBroadcastEncryptedMessage(params: {
 
   sendToUser(recipientUsername, { type: 'message:new', message });
   sendToUser(params.senderUsername, { type: 'message:new', message });
-
   return { ok: true, message };
 }
 
@@ -362,427 +441,360 @@ function getOrCreateConversation(userA: string, userB: string): StoredConversati
   return conv;
 }
 
-async function startServer(): Promise<void> {
-  const app = express();
-  app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
 
-  app.use((_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'no-referrer');
-    next();
-  });
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
 
-  app.use(express.json({ limit: '64kb' }));
+app.use(express.json({ limit: '64kb' }));
 
-  app.get('/api/auth/check-username', (req, res) => {
-    if (!checkRateLimit(req, 'check-username', 120, 60 * 1000)) {
-      res.status(429).json({ error: 'Too many requests. Please slow down.' });
-      return;
-    }
-    const raw = typeof req.query.username === 'string' ? req.query.username : '';
-    const username = normalizeUsername(raw);
-    if (!USERNAME_REGEX.test(username)) {
-      res.json({
-        available: false,
-        username,
-        reason: 'Use 3–24 lowercase letters, numbers, dots, hyphens, or underscores.',
-      });
-      return;
-    }
-    const taken = Boolean(store.users[username]);
+app.get('/api/auth/check-username', (req, res) => {
+  if (!checkRateLimit(req, 'check-username', 120, 60 * 1000)) {
+    res.status(429).json({ error: 'Too many requests. Please slow down.' });
+    return;
+  }
+  const raw = typeof req.query.username === 'string' ? req.query.username : '';
+  const username = normalizeUsername(raw);
+  if (!USERNAME_REGEX.test(username)) {
     res.json({
-      available: !taken,
+      available: false,
       username,
-      reason: taken ? 'This username is already taken.' : undefined,
+      reason: 'Use 3–24 lowercase letters, numbers, dots, hyphens, or underscores.',
     });
+    return;
+  }
+  const taken = Boolean(store.users[username]);
+  res.json({
+    available: !taken,
+    username,
+    reason: taken ? 'This username is already taken.' : undefined,
   });
+});
 
-  app.post('/api/auth/register', (req, res) => {
-    if (!checkRateLimit(req, 'register', 25, 60 * 1000)) {
-      res.status(429).json({ error: 'Too many registration attempts. Please try again shortly.' });
-      return;
-    }
-    const body = req.body as Record<string, unknown>;
-    const username = typeof body.username === 'string' ? normalizeUsername(body.username) : '';
-    const authPublicKey =
-      typeof body.authPublicKey === 'string' ? body.authPublicKey.trim().toLowerCase() : '';
-    const encPublicKey =
-      typeof body.encPublicKey === 'string' ? body.encPublicKey.trim().toLowerCase() : '';
-    const keyFingerprint =
-      typeof body.keyFingerprint === 'string' ? body.keyFingerprint.trim().toLowerCase() : '';
-    const proofSignature =
-      typeof body.proofSignature === 'string' ? body.proofSignature.trim().toLowerCase() : '';
+app.post('/api/auth/register', (req, res) => {
+  if (!checkRateLimit(req, 'register', 25, 60 * 1000)) {
+    res.status(429).json({ error: 'Too many registration attempts. Please try again shortly.' });
+    return;
+  }
+  const body = req.body as Record<string, unknown>;
+  const username = typeof body.username === 'string' ? normalizeUsername(body.username) : '';
+  const authPublicKey = body.authPublicKey;
+  const encPublicKey = body.encPublicKey;
+  const keyFingerprint =
+    typeof body.keyFingerprint === 'string' ? body.keyFingerprint.trim().toLowerCase() : '';
+  const proofSignature =
+    typeof body.proofSignature === 'string' ? body.proofSignature.trim().toLowerCase() : '';
 
-    if (!USERNAME_REGEX.test(username)) {
-      res.status(400).json({ error: 'Invalid username format.' });
-      return;
-    }
-    if (store.users[username]) {
-      res.status(409).json({ error: 'This username is already registered.' });
-      return;
-    }
-    if (
-      !HEX_32BYTE_REGEX.test(authPublicKey) ||
-      !HEX_32BYTE_REGEX.test(encPublicKey) ||
-      !HEX_32BYTE_REGEX.test(keyFingerprint) ||
-      !HEX_64BYTE_REGEX.test(proofSignature)
-    ) {
-      res.status(400).json({ error: 'Invalid public key payload.' });
-      return;
-    }
-
-    // Verify fingerprint matches concatenation of both public keys.
-    const expectedFingerprint = bytesToHex(
-      sha256(concatBytes(hexToBytes(authPublicKey), hexToBytes(encPublicKey))),
-    );
-    if (expectedFingerprint !== keyFingerprint) {
-      res.status(400).json({ error: 'Public key fingerprint mismatch.' });
-      return;
-    }
-
-    // Verify client owns the corresponding Ed25519 private key without ever receiving it.
-    const regMessage = buildRegistrationMessage(
-      username,
-      authPublicKey,
-      encPublicKey,
-      keyFingerprint,
-    );
-    let validProof = false;
-    try {
-      validProof = ed25519.verify(
-        hexToBytes(proofSignature),
-        utf8ToBytes(regMessage),
-        hexToBytes(authPublicKey),
-      );
-    } catch {
-      validProof = false;
-    }
-    if (!validProof) {
-      res.status(400).json({ error: 'Cryptographic key proof verification failed.' });
-      return;
-    }
-
-    const user: StoredUser = {
-      username,
-      authPublicKey,
-      encPublicKey,
-      keyFingerprint,
-      createdAt: new Date().toISOString(),
-    };
-    store.users[username] = user;
-    persistStore();
-
-    res.status(201).json({ user: toPublicUser(user) });
-  });
-
-  app.post('/api/auth/challenge', (req, res) => {
-    if (!checkRateLimit(req, 'challenge', 40, 60 * 1000)) {
-      res.status(429).json({ error: 'Too many sign-in attempts. Please wait a moment.' });
-      return;
-    }
-    const body = req.body as Record<string, unknown>;
-    const username = typeof body.username === 'string' ? normalizeUsername(body.username) : '';
-    if (!USERNAME_REGEX.test(username) || !store.users[username]) {
-      res.status(404).json({ error: 'No account found with that username.' });
-      return;
-    }
-
-    const challengeId = crypto.randomUUID();
-    const nonce = crypto.randomBytes(32).toString('hex');
-    const expiresAtMs = Date.now() + CHALLENGE_TTL_MS;
-    challenges.set(challengeId, { id: challengeId, nonce, username, expiresAtMs });
-
-    res.json({
-      challengeId,
-      nonce,
-      username,
-      expiresAt: new Date(expiresAtMs).toISOString(),
-    });
-  });
-
-  app.post('/api/auth/verify', (req, res) => {
-    if (!checkRateLimit(req, 'verify', 40, 60 * 1000)) {
-      res.status(429).json({ error: 'Too many verification attempts. Please wait a moment.' });
-      return;
-    }
-    const body = req.body as Record<string, unknown>;
-    const challengeId = typeof body.challengeId === 'string' ? body.challengeId : '';
-    const username = typeof body.username === 'string' ? normalizeUsername(body.username) : '';
-    const signature =
-      typeof body.signature === 'string' ? body.signature.trim().toLowerCase() : '';
-
-    const challenge = challenges.get(challengeId);
-    // Always consume challenge immediately to prevent replay attempts.
-    if (challenge) {
-      challenges.delete(challengeId);
-    }
-
-    if (
-      !challenge ||
-      challenge.username !== username ||
-      challenge.expiresAtMs <= Date.now() ||
-      !HEX_64BYTE_REGEX.test(signature)
-    ) {
-      res.status(401).json({ error: 'Sign-in challenge expired or invalid. Please try again.' });
-      return;
-    }
-
-    const user = store.users[username];
-    if (!user) {
-      res.status(401).json({ error: 'Invalid credentials.' });
-      return;
-    }
-
-    const message = buildAuthChallengeMessage(challenge.id, challenge.nonce, username);
-    let verified = false;
-    try {
-      verified = ed25519.verify(
-        hexToBytes(signature),
-        utf8ToBytes(message),
-        hexToBytes(user.authPublicKey),
-      );
-    } catch {
-      verified = false;
-    }
-
-    if (!verified) {
-      res.status(401).json({
-        error: 'Private key validation failed. Make sure the username and key file match.',
-      });
-      return;
-    }
-
-    const sessionToken = crypto.randomBytes(32).toString('base64url');
-    const tokenHash = hashToken(sessionToken);
-    const expiresAtMs = Date.now() + SESSION_TTL_MS;
-    sessions.set(tokenHash, { tokenHash, username, expiresAtMs });
-
-    res.json({
-      sessionToken,
-      user: toPublicUser(user),
-      expiresAt: new Date(expiresAtMs).toISOString(),
-    });
-  });
-
-  app.post('/api/auth/logout', requireAuth, (req: AuthenticatedRequest, res) => {
-    if (req.authTokenHash) {
-      sessions.delete(req.authTokenHash);
-    }
-    res.json({ ok: true });
-  });
-
-  app.get('/api/users/search', requireAuth, (req: AuthenticatedRequest, res) => {
-    const me = req.authUsername!;
-    const rawQuery = typeof req.query.q === 'string' ? req.query.q : '';
-    const q = normalizeUsername(rawQuery);
-    const matches = Object.values(store.users)
-      .filter((u) => u.username !== me && (q.length === 0 || u.username.includes(q)))
-      .sort((a, b) => {
-        const aExact = a.username === q ? -1 : a.username.startsWith(q) ? 0 : 1;
-        const bExact = b.username === q ? -1 : b.username.startsWith(q) ? 0 : 1;
-        if (aExact !== bExact) return aExact - bExact;
-        return a.username.localeCompare(b.username);
-      })
-      .slice(0, 20)
-      .map(toPublicUser);
-
-    res.json({ users: matches });
-  });
-
-  app.get('/api/conversations', requireAuth, (req: AuthenticatedRequest, res) => {
-    const me = req.authUsername!;
-    const summaries: ConversationSummary[] = [];
-    for (const conv of Object.values(store.conversations)) {
-      if (!conv.participants.includes(me)) continue;
-      const summary = buildConversationSummary(conv, me);
-      if (summary) summaries.push(summary);
-    }
-    summaries.sort((a, b) => {
-      const aTime = a.lastMessageAt ?? a.createdAt;
-      const bTime = b.lastMessageAt ?? b.createdAt;
-      return bTime.localeCompare(aTime);
-    });
-    res.json({ conversations: summaries });
-  });
-
-  app.post('/api/conversations', requireAuth, (req: AuthenticatedRequest, res) => {
-    const me = req.authUsername!;
-    const body = req.body as Record<string, unknown>;
-    const peerUsername =
-      typeof body.peerUsername === 'string' ? normalizeUsername(body.peerUsername) : '';
-    if (!peerUsername || peerUsername === me) {
-      res.status(400).json({ error: 'Select another registered user to start a chat.' });
-      return;
-    }
-    if (!store.users[peerUsername]) {
-      res.status(404).json({ error: 'User not found.' });
-      return;
-    }
-    const conv = getOrCreateConversation(me, peerUsername);
-    const summary = buildConversationSummary(conv, me);
-    res.status(200).json({ conversation: summary });
-  });
-
-  app.get('/api/conversations/:id/messages', requireAuth, (req: AuthenticatedRequest, res) => {
-    const me = req.authUsername!;
-    const convId = String(req.params.id ?? '');
-    const conv = store.conversations[convId];
-    if (!conv) {
-      res.status(404).json({ error: 'Conversation not found.' });
-      return;
-    }
-    if (!conv.participants.includes(me)) {
-      res.status(403).json({ error: 'Access denied.' });
-      return;
-    }
-    conv.lastReadBy = conv.lastReadBy || {};
-    conv.lastReadBy[me] = new Date().toISOString();
-    persistStore();
-    res.json({ messages: store.messages[convId] ?? [] });
-  });
-
-  app.post('/api/messages', requireAuth, (req: AuthenticatedRequest, res) => {
-    const me = req.authUsername!;
-    const body = req.body as Record<string, unknown>;
-    const result = storeAndBroadcastEncryptedMessage({
-      senderUsername: me,
-      conversationId: typeof body.conversationId === 'string' ? body.conversationId : '',
-      clientMsgId: typeof body.clientMsgId === 'string' ? body.clientMsgId : '',
-      ciphertext: typeof body.ciphertext === 'string' ? body.ciphertext : '',
-      iv: typeof body.iv === 'string' ? body.iv : '',
-      algorithm: typeof body.algorithm === 'string' ? body.algorithm : ENCRYPTION_ALGORITHM,
-    });
-    if (!result.ok) {
-      res.status(result.status).json({ error: result.error });
-      return;
-    }
-    res.status(201).json({ message: result.message });
-  });
-
-  const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws' });
-
-  wss.on('connection', (ws) => {
-    let authedUser: string | null = null;
-    const authTimeout = setTimeout(() => {
-      if (!authedUser) {
-        sendWs(ws, { type: 'auth:error', error: 'Authentication timeout.' });
-        ws.close(4001, 'Auth timeout');
-      }
-    }, 10000);
-
-    ws.on('message', (raw) => {
-      let event: WsClientEvent;
-      try {
-        event = JSON.parse(raw.toString('utf8')) as WsClientEvent;
-      } catch {
-        sendWs(ws, { type: 'error', error: 'Malformed WebSocket message.' });
-        return;
-      }
-
-      if (event.type === 'auth') {
-        const sess = authenticateBearer(event.token);
-        if (!sess || !store.users[sess.username]) {
-          sendWs(ws, { type: 'auth:error', error: 'Invalid session token.' });
-          ws.close(4003, 'Unauthorized');
-          return;
-        }
-        clearTimeout(authTimeout);
-        authedUser = sess.username;
-        const wasOnline = isUserOnline(authedUser);
-        let set = userSockets.get(authedUser);
-        if (!set) {
-          set = new Set();
-          userSockets.set(authedUser, set);
-        }
-        set.add(ws);
-        const onlineUsers: string[] = [];
-        for (const u of userSockets.keys()) {
-          if (isUserOnline(u)) onlineUsers.push(u);
-        }
-        sendWs(ws, { type: 'auth:ok', username: authedUser, onlineUsers });
-        if (!wasOnline) {
-          broadcastPresence(authedUser, true);
-        }
-        return;
-      }
-
-      if (!authedUser) {
-        sendWs(ws, { type: 'auth:error', error: 'Authenticate before sending events.' });
-        return;
-      }
-
-      if (event.type === 'message:send') {
-        const result = storeAndBroadcastEncryptedMessage({
-          senderUsername: authedUser,
-          conversationId: event.conversationId,
-          clientMsgId: event.clientMsgId,
-          ciphertext: event.ciphertext,
-          iv: event.iv,
-          algorithm: event.algorithm,
-        });
-        if (!result.ok) {
-          sendWs(ws, {
-            type: 'error',
-            error: result.error,
-            clientMsgId: event.clientMsgId,
-          });
-          return;
-        }
-        sendWs(ws, {
-          type: 'message:ack',
-          clientMsgId: event.clientMsgId,
-          message: result.message,
-        });
-        return;
-      }
-
-      if (event.type === 'conversation:read') {
-        const conv = store.conversations[event.conversationId];
-        if (conv && conv.participants.includes(authedUser)) {
-          conv.lastReadBy = conv.lastReadBy || {};
-          conv.lastReadBy[authedUser] = new Date().toISOString();
-          persistStore();
-        }
-      }
-    });
-
-    ws.on('close', () => {
-      clearTimeout(authTimeout);
-      if (!authedUser) return;
-      const set = userSockets.get(authedUser);
-      if (set) {
-        set.delete(ws);
-        if (set.size === 0) {
-          userSockets.delete(authedUser);
-          broadcastPresence(authedUser, false);
-        }
-      }
-    });
-  });
-
-  if (process.env.NODE_ENV !== 'production') {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.resolve(distDir, 'index.html'));
-    });
+  if (!USERNAME_REGEX.test(username)) {
+    res.status(400).json({ error: 'Invalid username format.' });
+    return;
+  }
+  if (store.users[username]) {
+    res.status(409).json({ error: 'This username is already registered.' });
+    return;
+  }
+  if (
+    !isValidP256PublicJwk(authPublicKey) ||
+    !isValidP256PublicJwk(encPublicKey) ||
+    !HEX_SHA256_REGEX.test(keyFingerprint) ||
+    !HEX_SIG64_REGEX.test(proofSignature)
+  ) {
+    res.status(400).json({ error: 'Invalid public key payload.' });
+    return;
   }
 
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Keylock server listening on http://localhost:${PORT}`);
-  });
-}
+  const expectedFp = computePublicFingerprint(authPublicKey, encPublicKey);
+  if (expectedFp !== keyFingerprint) {
+    res.status(400).json({ error: 'Public key fingerprint mismatch.' });
+    return;
+  }
 
-startServer().catch((err) => {
-  console.error('Fatal server error:', err);
-  process.exit(1);
+  const regMsg = buildRegistrationMessage(username, authPublicKey, encPublicKey, keyFingerprint);
+  if (!verifyP256Signature(authPublicKey, regMsg, proofSignature)) {
+    res.status(400).json({ error: 'Cryptographic key proof verification failed.' });
+    return;
+  }
+
+  const user: StoredUser = {
+    username,
+    authPublicKey: { kty: 'EC', crv: 'P-256', x: authPublicKey.x, y: authPublicKey.y },
+    encPublicKey: { kty: 'EC', crv: 'P-256', x: encPublicKey.x, y: encPublicKey.y },
+    keyFingerprint,
+    createdAt: new Date().toISOString(),
+  };
+  store.users[username] = user;
+  persistStore();
+
+  res.status(201).json({ user: toPublicUser(user) });
+});
+
+app.post('/api/auth/challenge', (req, res) => {
+  if (!checkRateLimit(req, 'challenge', 40, 60 * 1000)) {
+    res.status(429).json({ error: 'Too many sign-in attempts. Please wait a moment.' });
+    return;
+  }
+  const body = req.body as Record<string, unknown>;
+  const username = typeof body.username === 'string' ? normalizeUsername(body.username) : '';
+  if (!USERNAME_REGEX.test(username) || !store.users[username]) {
+    res.status(404).json({ error: 'No account found with that username.' });
+    return;
+  }
+  const challengeId = crypto.randomUUID();
+  const nonce = crypto.randomBytes(32).toString('hex');
+  const expiresAtMs = Date.now() + CHALLENGE_TTL_MS;
+  challenges.set(challengeId, { id: challengeId, nonce, username, expiresAtMs });
+
+  res.json({
+    challengeId,
+    nonce,
+    username,
+    expiresAt: new Date(expiresAtMs).toISOString(),
+  });
+});
+
+app.post('/api/auth/verify', (req, res) => {
+  if (!checkRateLimit(req, 'verify', 40, 60 * 1000)) {
+    res.status(429).json({ error: 'Too many verification attempts. Please wait a moment.' });
+    return;
+  }
+  const body = req.body as Record<string, unknown>;
+  const challengeId = typeof body.challengeId === 'string' ? body.challengeId : '';
+  const username = typeof body.username === 'string' ? normalizeUsername(body.username) : '';
+  const signature =
+    typeof body.signature === 'string' ? body.signature.trim().toLowerCase() : '';
+
+  const challenge = challenges.get(challengeId);
+  if (challenge) challenges.delete(challengeId);
+
+  if (
+    !challenge ||
+    challenge.username !== username ||
+    challenge.expiresAtMs <= Date.now() ||
+    !HEX_SIG64_REGEX.test(signature)
+  ) {
+    res.status(401).json({ error: 'Sign-in challenge expired or invalid. Please try again.' });
+    return;
+  }
+
+  const user = store.users[username];
+  if (!user) {
+    res.status(401).json({ error: 'Invalid credentials.' });
+    return;
+  }
+
+  const message = buildAuthChallengeMessage(challenge.id, challenge.nonce, username);
+  if (!verifyP256Signature(user.authPublicKey, message, signature)) {
+    res.status(401).json({
+      error: 'Private key validation failed. Make sure the username and key file match.',
+    });
+    return;
+  }
+
+  const sessionToken = crypto.randomBytes(32).toString('base64url');
+  const tokenHash = hashToken(sessionToken);
+  const expiresAtMs = Date.now() + SESSION_TTL_MS;
+  sessions.set(tokenHash, { tokenHash, username, expiresAtMs });
+
+  res.json({
+    sessionToken,
+    user: toPublicUser(user),
+    expiresAt: new Date(expiresAtMs).toISOString(),
+  });
+});
+
+app.post('/api/auth/logout', requireAuth, (req: AuthenticatedRequest, res) => {
+  if (req.authTokenHash) sessions.delete(req.authTokenHash);
+  res.json({ ok: true });
+});
+
+app.get('/api/users/search', requireAuth, (req: AuthenticatedRequest, res) => {
+  const me = req.authUsername!;
+  const q = normalizeUsername(typeof req.query.q === 'string' ? req.query.q : '');
+  const matches = Object.values(store.users)
+    .filter((u) => u.username !== me && (q.length === 0 || u.username.includes(q)))
+    .sort((a, b) => {
+      const aRank = a.username === q ? -1 : a.username.startsWith(q) ? 0 : 1;
+      const bRank = b.username === q ? -1 : b.username.startsWith(q) ? 0 : 1;
+      if (aRank !== bRank) return aRank - bRank;
+      return a.username.localeCompare(b.username);
+    })
+    .slice(0, 20)
+    .map(toPublicUser);
+  res.json({ users: matches });
+});
+
+app.get('/api/conversations', requireAuth, (req: AuthenticatedRequest, res) => {
+  const me = req.authUsername!;
+  const summaries = Object.values(store.conversations)
+    .filter((conv) => conv.participants.includes(me))
+    .map((conv) => buildConversationSummary(conv, me))
+    .filter((s): s is NonNullable<typeof s> => s !== null)
+    .sort((a, b) => (b.lastMessageAt ?? b.createdAt).localeCompare(a.lastMessageAt ?? a.createdAt));
+  res.json({ conversations: summaries });
+});
+
+app.post('/api/conversations', requireAuth, (req: AuthenticatedRequest, res) => {
+  const me = req.authUsername!;
+  const body = req.body as Record<string, unknown>;
+  const peerUsername =
+    typeof body.peerUsername === 'string' ? normalizeUsername(body.peerUsername) : '';
+  if (!peerUsername || peerUsername === me) {
+    res.status(400).json({ error: 'Select another registered user to start a chat.' });
+    return;
+  }
+  if (!store.users[peerUsername]) {
+    res.status(404).json({ error: 'User not found.' });
+    return;
+  }
+  const conv = getOrCreateConversation(me, peerUsername);
+  res.status(200).json({ conversation: buildConversationSummary(conv, me) });
+});
+
+app.get('/api/conversations/:id/messages', requireAuth, (req: AuthenticatedRequest, res) => {
+  const me = req.authUsername!;
+  const convId = String(req.params.id ?? '');
+  const conv = store.conversations[convId];
+  if (!conv) {
+    res.status(404).json({ error: 'Conversation not found.' });
+    return;
+  }
+  if (!conv.participants.includes(me)) {
+    res.status(403).json({ error: 'Access denied.' });
+    return;
+  }
+  conv.lastReadBy = conv.lastReadBy || {};
+  conv.lastReadBy[me] = new Date().toISOString();
+  persistStore();
+  res.json({ messages: store.messages[convId] ?? [] });
+});
+
+app.post('/api/messages', requireAuth, (req: AuthenticatedRequest, res) => {
+  const me = req.authUsername!;
+  const body = req.body as Record<string, unknown>;
+  const result = storeAndBroadcastEncryptedMessage({
+    senderUsername: me,
+    conversationId: typeof body.conversationId === 'string' ? body.conversationId : '',
+    clientMsgId: typeof body.clientMsgId === 'string' ? body.clientMsgId : '',
+    ciphertext: typeof body.ciphertext === 'string' ? body.ciphertext : '',
+    iv: typeof body.iv === 'string' ? body.iv : '',
+    algorithm: typeof body.algorithm === 'string' ? body.algorithm : ENCRYPTION_ALGORITHM,
+  });
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  res.status(201).json({ message: result.message });
+});
+
+// Serve the standalone root index.html directly in both dev and production.
+const ROOT_INDEX_PATH = path.resolve(process.cwd(), 'index.html');
+app.get('/', (_req, res) => {
+  res.sendFile(ROOT_INDEX_PATH);
+});
+app.get('/index.html', (_req, res) => {
+  res.sendFile(ROOT_INDEX_PATH);
+});
+app.get('*', (_req, res) => {
+  res.sendFile(ROOT_INDEX_PATH);
+});
+
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws' });
+
+wss.on('connection', (ws) => {
+  let authedUser: string | null = null;
+  const authTimeout = setTimeout(() => {
+    if (!authedUser) {
+      sendWs(ws, { type: 'auth:error', error: 'Authentication timeout.' });
+      ws.close(4001, 'Auth timeout');
+    }
+  }, 10000);
+
+  ws.on('message', (raw) => {
+    let event: WsClientEvent;
+    try {
+      event = JSON.parse(raw.toString('utf8')) as WsClientEvent;
+    } catch {
+      sendWs(ws, { type: 'error', error: 'Malformed WebSocket message.' });
+      return;
+    }
+
+    if (event.type === 'auth') {
+      const sess = authenticateBearer(event.token);
+      if (!sess || !store.users[sess.username]) {
+        sendWs(ws, { type: 'auth:error', error: 'Invalid session token.' });
+        ws.close(4003, 'Unauthorized');
+        return;
+      }
+      clearTimeout(authTimeout);
+      authedUser = sess.username;
+      const wasOnline = isUserOnline(authedUser);
+      let set = userSockets.get(authedUser);
+      if (!set) {
+        set = new Set();
+        userSockets.set(authedUser, set);
+      }
+      set.add(ws);
+      const onlineUsers: string[] = [];
+      for (const u of userSockets.keys()) {
+        if (isUserOnline(u)) onlineUsers.push(u);
+      }
+      sendWs(ws, { type: 'auth:ok', username: authedUser, onlineUsers });
+      if (!wasOnline) broadcastPresence(authedUser, true);
+      return;
+    }
+
+    if (!authedUser) {
+      sendWs(ws, { type: 'auth:error', error: 'Authenticate before sending events.' });
+      return;
+    }
+
+    if (event.type === 'message:send') {
+      const result = storeAndBroadcastEncryptedMessage({
+        senderUsername: authedUser,
+        conversationId: event.conversationId,
+        clientMsgId: event.clientMsgId,
+        ciphertext: event.ciphertext,
+        iv: event.iv,
+        algorithm: event.algorithm,
+      });
+      if (!result.ok) {
+        sendWs(ws, { type: 'error', error: result.error, clientMsgId: event.clientMsgId });
+        return;
+      }
+      sendWs(ws, { type: 'message:ack', clientMsgId: event.clientMsgId, message: result.message });
+      return;
+    }
+
+    if (event.type === 'conversation:read') {
+      const conv = store.conversations[event.conversationId];
+      if (conv && conv.participants.includes(authedUser)) {
+        conv.lastReadBy = conv.lastReadBy || {};
+        conv.lastReadBy[authedUser] = new Date().toISOString();
+        persistStore();
+      }
+    }
+  });
+
+  ws.on('close', () => {
+    clearTimeout(authTimeout);
+    if (!authedUser) return;
+    const set = userSockets.get(authedUser);
+    if (set) {
+      set.delete(ws);
+      if (set.size === 0) {
+        userSockets.delete(authedUser);
+        broadcastPresence(authedUser, false);
+      }
+    }
+  });
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`Keylock server serving root index.html on http://localhost:${PORT}`);
 });
