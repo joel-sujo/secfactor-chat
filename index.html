@@ -1721,7 +1721,8 @@
                     ? data.lastActiveAt.toMillis()
                     : 0;
                 const ageMs = Math.max(0, Date.now() - lastMs);
-                if (data.clientId && data.clientId !== clientId && ageMs < SESSION_LEASE_MS) {
+                const wasRecentlyReleased = recentlyReleasedClients.has(`${u}:${data.clientId || ''}`);
+                if (data.clientId && data.clientId !== clientId && !wasRecentlyReleased && ageMs < SESSION_LEASE_MS) {
                   const remainingSec = Math.max(1, Math.ceil((SESSION_LEASE_MS - ageMs) / 1000));
                   const err = new Error(
                     `This account is active or cooling down on another session. Try again in ${remainingSec}s (or sign out there for 0s lockout).`,
@@ -1730,6 +1731,7 @@
                   err.remainingSec = remainingSec;
                   throw err;
                 }
+                if (data.clientId) recentlyReleasedClients.delete(`${u}:${data.clientId}`);
                 tx.update(sessionRef, {
                   username: u,
                   clientId,
@@ -2293,12 +2295,25 @@
 
       const BASE_TITLE = 'Keylock — End-to-End Encrypted Messaging';
       let activeClientId = '';
+      let sessionEpoch = 0;
+      let pendingSignOutPromise = null;
+      const recentlyReleasedClients = new Set();
       let lastPingSuccessAt = 0;
       let lastPingFailedAt = 0;
       let pingInFlight = false;
       let unsubConversations = null;
       let unsubMessages = null;
       let unsubSession = null;
+
+      async function awaitPendingSignOut() {
+        const pending = pendingSignOutPromise;
+        if (!pending) return;
+        try {
+          await pending;
+        } catch {
+          // ignore cleanup errors before new sign-in
+        }
+      }
       let heartbeatTimer = null;
       let inactiveCheckTimer = null;
       let settingsTickTimer = null;
@@ -2461,14 +2476,28 @@
         pingInFlight = false;
       }
 
-      async function sendSessionPing(username, clientId) {
-        if (pingInFlight || !state.user || state.locked || state.user.username !== username || activeClientId !== clientId) {
+      async function sendSessionPing(username, clientId, expectedEpoch) {
+        const myEpoch = typeof expectedEpoch === 'number' ? expectedEpoch : sessionEpoch;
+        if (
+          pingInFlight ||
+          myEpoch !== sessionEpoch ||
+          !state.user ||
+          state.locked ||
+          state.user.username !== username ||
+          activeClientId !== clientId
+        ) {
           return;
         }
         pingInFlight = true;
         try {
           const res = await fb.heartbeatSessionLock(username, clientId);
-          if (!state.user || state.locked || state.user.username !== username || activeClientId !== clientId) {
+          if (
+            myEpoch !== sessionEpoch ||
+            !state.user ||
+            state.locked ||
+            state.user.username !== username ||
+            activeClientId !== clientId
+          ) {
             return;
           }
           if (res && res.ok) {
@@ -2486,6 +2515,7 @@
 
       function lockInactiveSession(reason) {
         if (!state.user || state.locked) return;
+        sessionEpoch++;
         const lockedUser = state.user;
         convSnapSeq++;
         msgSnapSeq++;
@@ -2534,17 +2564,19 @@
         stopSessionMonitor();
         if (!db) return;
         const u = normalizeUsername(username);
+        const myEpoch = ++sessionEpoch;
+        let checkingTaken = false;
         lastPingSuccessAt = Date.now();
         lastPingFailedAt = 0;
 
         heartbeatTimer = setInterval(() => {
-          if (state.user && !state.locked && state.user.username === u && activeClientId === clientId) {
-            sendSessionPing(u, clientId);
+          if (myEpoch === sessionEpoch && state.user && !state.locked && state.user.username === u && activeClientId === clientId) {
+            sendSessionPing(u, clientId, myEpoch);
           }
         }, SESSION_HEARTBEAT_MS);
 
         inactiveCheckTimer = setInterval(() => {
-          if (!state.user || state.locked || state.user.username !== u || activeClientId !== clientId) return;
+          if (myEpoch !== sessionEpoch || !state.user || state.locked || state.user.username !== u || activeClientId !== clientId) return;
           if (lastPingFailedAt > 0 && Date.now() - lastPingFailedAt >= SESSION_PING_RETRY_LOCK_MS) {
             lockInactiveSession('Session inactive — server ping failed for 5 seconds.');
             return;
@@ -2556,12 +2588,28 @@
 
         unsubSession = onSnapshot(
           doc(db, 'sessions', u),
-          (snap) => {
-            if (!state.user || state.locked || state.user.username !== u || activeClientId !== clientId) return;
+          async (snap) => {
+            if (myEpoch !== sessionEpoch || !state.user || state.locked || state.user.username !== u || activeClientId !== clientId) return;
+            // Never kick out a session from stale local cache or pre-sync watch frames right after login.
+            if (snap.metadata && snap.metadata.fromCache) return;
             if (!snap.exists()) return;
             const data = snap.data();
             if (data.clientId && data.clientId !== clientId) {
-              signOut('This account was signed in from another browser client.');
+              if (recentlyReleasedClients.has(`${u}:${data.clientId}`) || checkingTaken) return;
+              checkingTaken = true;
+              try {
+                const serverSnap = await getDocFromServer(doc(db, 'sessions', u));
+                if (myEpoch !== sessionEpoch || !state.user || state.locked || state.user.username !== u || activeClientId !== clientId) return;
+                if (!serverSnap.exists()) return;
+                const serverData = serverSnap.data();
+                if (serverData.clientId && serverData.clientId !== clientId && !recentlyReleasedClients.has(`${u}:${serverData.clientId}`)) {
+                  signOut('This account was signed in from another browser client.');
+                }
+              } catch {
+                // ignore transient verification errors; heartbeat handles real session loss
+              } finally {
+                checkingTaken = false;
+              }
             }
           },
           (error) => {
@@ -3019,13 +3067,18 @@
         );
       }
 
-      async function signOut(noticeMessage) {
+      async function signOut(noticeMessage, options) {
+        const opts = options || {};
+        const mySignOutEpoch = ++sessionEpoch;
         const prevUser = state.user
           ? state.user.username
           : state.lockedUser
             ? state.lockedUser.username
             : '';
         const prevClient = activeClientId;
+        if (prevUser && prevClient) {
+          recentlyReleasedClients.add(`${normalizeUsername(prevUser)}:${prevClient}`);
+        }
         convSnapSeq++;
         msgSnapSeq++;
         stopSessionMonitor();
@@ -3087,15 +3140,36 @@
         deletingMsgIds.clear();
         hasLoadedConversationsOnce = false;
         syncDocumentTitle();
+        const authSignOutOp =
+          !opts.skipFirebaseAuthSignOut && auth && auth.currentUser
+            ? firebaseSignOut(auth).catch(() => {})
+            : null;
         render();
 
-        if (prevUser && prevClient) {
-          fb.releaseSessionLock(prevUser, prevClient);
+        const cleanupTask = (async () => {
+          const ops = [];
+          if (prevUser && prevClient) {
+            ops.push(
+              Promise.race([
+                fb.releaseSessionLock(prevUser, prevClient),
+                new Promise((resolve) => setTimeout(resolve, 2500)),
+              ]),
+            );
+          }
+          if (authSignOutOp) ops.push(authSignOutOp);
+          if (mySignOutEpoch === sessionEpoch) {
+            ops.push(wipeAllLocalData());
+          }
+          await Promise.allSettled(ops);
+        })();
+        pendingSignOutPromise = cleanupTask;
+        try {
+          await cleanupTask;
+        } finally {
+          if (pendingSignOutPromise === cleanupTask) {
+            pendingSignOutPromise = null;
+          }
         }
-        if (auth && auth.currentUser) {
-          firebaseSignOut(auth).catch(() => {});
-        }
-        await wipeAllLocalData();
       }
 
       // ---------- Username Check & User Search ----------
@@ -3498,6 +3572,7 @@
                       render();
                       try {
                         const { user: gStored, bundle } = await fb.signInWithGoogle();
+                        await awaitPendingSignOut();
                         const myClientId = createClientMsgId();
                         await fb.acquireSessionLock(gStored.username, myClientId);
                         activeClientId = myClientId;
@@ -3833,6 +3908,7 @@
                   state.signingIn = true;
                   render();
                   try {
+                    await awaitPendingSignOut();
                     const storedUser = await fb.fetchUserForSignIn(u);
                     if (!storedUser) {
                       state.signinError = 'No account found with that username.';
@@ -3965,6 +4041,7 @@
                     render();
                     try {
                       const { user: gStored, bundle } = await fb.signInWithGoogle();
+                      await awaitPendingSignOut();
                       const myClientId = createClientMsgId();
                       await fb.acquireSessionLock(gStored.username, myClientId);
                       activeClientId = myClientId;
@@ -4247,7 +4324,7 @@
               ),
               h(
                 'button',
-                { type: 'button', className: 'icon-btn icon-btn-danger', title: 'Sign out', 'aria-label': 'Sign out', onClick: signOut },
+                { type: 'button', className: 'icon-btn icon-btn-danger', title: 'Sign out', 'aria-label': 'Sign out', onClick: () => signOut() },
                 iconEl('logout'),
               ),
             ),
@@ -5734,6 +5811,7 @@
           render();
           try {
             const { user: gStored, bundle, googleUser } = await fb.signInWithGoogle();
+            await awaitPendingSignOut();
             if (normalizeUsername(gStored.username) !== normalizeUsername(u) || (lu.googleUid && googleUser.uid !== lu.googleUid)) {
               state.unlockError = `Please select the locked Google account (${formatHandle(u)}).`;
               return;
@@ -5795,6 +5873,7 @@
               state.unlockError = 'Private key validation failed for this account.';
               return;
             }
+            await awaitPendingSignOut();
             const unlockClientId = activeClientId || createClientMsgId();
             await fb.acquireSessionLock(u, unlockClientId);
             activeClientId = unlockClientId;
