@@ -307,11 +307,11 @@
         width: 100%; height: 100%; background: var(--surface);
         border-right: 1px solid var(--line); display: flex; flex-direction: column;
       }
-      @media (min-width: 768px) { .sidebar { width: 300px; flex-shrink: 0; } }
-      @media (min-width: 1024px) { .sidebar { width: 320px; } }
+      @media (min-width: 768px) { .sidebar { width: 304px; flex-shrink: 0; } }
+      @media (min-width: 1024px) { .sidebar { width: 328px; } }
 
       .sidebar-header {
-        height: 64px; padding: 0 16px; border-bottom: 1px solid var(--line);
+        height: 60px; padding: 0 14px; border-bottom: 1px solid var(--line);
         display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
       }
 
@@ -325,7 +325,7 @@
       .icon-btn-accent:hover, .icon-btn.active { background: var(--accent-soft); color: var(--accent-ink); }
       .icon-btn-danger:hover { background: var(--err-bg); color: var(--err); }
 
-      .sidebar-search { padding: 12px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+      .sidebar-search { padding: 10px 12px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
       .search-wrap { position: relative; }
       .search-icon {
         position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
@@ -339,20 +339,22 @@
       .search-input::placeholder { color: #647974; }
       .search-input:focus { background: var(--surface-elevated); border-color: var(--accent); outline: none; }
 
-      .conv-list { flex: 1; overflow-y: auto; padding: 8px; }
+      .conv-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; }
       .conv-item {
-        width: 100%; border: 0; background: transparent; border-radius: 8px;
-        padding: 10px; display: flex; align-items: center; gap: 12px;
+        width: 100%; border: 0; background: transparent; border-radius: 10px;
+        padding: 10px 11px; display: flex; align-items: center; gap: 11px;
         text-align: left; cursor: pointer; transition: background 150ms ease; margin-bottom: 2px;
       }
       .conv-item:hover { background: var(--surface-hover); }
       .conv-item.active { background: var(--accent-soft); }
       .conv-body { min-width: 0; flex: 1; }
       .conv-top, .conv-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-      .conv-bottom { margin-top: 2px; }
+      .conv-bottom { margin-top: 3px; }
       .conv-name { font-size: 14px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .conv-time { font-size: 11px; color: var(--ink-subtle); flex-shrink: 0; }
-      .conv-preview { font-size: 12px; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; }
+      .conv-meta-inline { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+      .conv-google-tag { font-size: 11px; font-weight: 500; color: #f9a8d4; flex-shrink: 0; white-space: nowrap; }
+      .conv-preview { font-size: 12px; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; min-width: 0; }
       .conv-preview.unread { color: var(--ink); font-weight: 500; }
       .unread-badge {
         min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
@@ -361,12 +363,14 @@
       }
 
       .sidebar-footer {
-        border-top: 1px solid var(--line); padding: 12px 14px;
+        border-top: 1px solid var(--line);
+        padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
         display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0;
       }
-      .account-info { display: flex; align-items: center; gap: 10px; min-width: 0; }
-      .account-name { font-size: 12px; font-weight: 600; color: var(--ink); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .account-fp { font-size: 10px; color: var(--ink-subtle); margin: 2px 0 0; white-space: nowrap; }
+      .account-info { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+      .account-name { font-size: 13px; font-weight: 600; color: var(--ink); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .account-sub { font-size: 11px; color: var(--ink-subtle); margin: 2px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .account-sub.google { color: #f9a8d4; }
 
       .avatar {
         position: relative; flex-shrink: 0; border-radius: 999px;
@@ -382,22 +386,28 @@
 
       .empty-state {
         flex: 1; display: flex; flex-direction: column; align-items: center;
-        justify-content: center; padding: 32px; text-align: center;
+        justify-content: center; padding: 32px 24px; text-align: center;
       }
       .empty-icon {
         width: 48px; height: 48px; border-radius: 12px; background: var(--accent-soft);
         color: var(--dark-accent); display: flex; align-items: center; justify-content: center;
       }
-      .empty-title { margin: 20px 0 0; font-size: 20px; font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
-      .empty-desc { margin: 8px 0 0; max-width: 380px; font-size: 14px; line-height: 1.55; color: var(--ink-muted); }
+      .empty-title { margin: 18px 0 0; font-size: 20px; font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
+      .empty-desc { margin: 8px 0 0; max-width: 360px; font-size: 14px; line-height: 1.55; color: var(--ink-muted); }
 
       .chat-header {
-        height: 64px; background: var(--surface); border-bottom: 1px solid var(--line);
-        padding: 0 20px; display: flex; align-items: center; justify-content: space-between;
-        gap: 12px; flex-shrink: 0;
+        height: 60px; background: var(--surface); border-bottom: 1px solid var(--line);
+        padding: 0 18px; display: flex; align-items: center; justify-content: space-between;
+        gap: 10px; flex-shrink: 0;
       }
-      .chat-header-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
-      .chat-header-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+      .chat-header-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+      .chat-header-titles { min-width: 0; flex: 1; }
+      .chat-header-sub {
+        display: flex; align-items: center; gap: 5px; margin: 2px 0 0;
+        font-size: 12px; color: var(--ink-muted); min-width: 0;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .chat-header-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 
       .toggle-btn {
         border: 0; background: transparent; color: var(--ink-muted); border-radius: 8px;
@@ -415,21 +425,33 @@
         .app-shell:not(.has-active) .chat-main { display: none; }
         .hide-sm { display: none; }
       }
+      @media (max-width: 639px) {
+        .chat-header { height: 56px; padding: 0 10px 0 8px; gap: 8px; }
+        .chat-header-left { gap: 8px; }
+        .chat-header-right { gap: 2px; }
+        .chat-header .icon-btn, .chat-header .toggle-btn {
+          width: 34px; height: 34px; padding: 0; justify-content: center;
+        }
+        .chat-header-left .avatar-md { width: 34px; height: 34px; font-size: 12px; }
+        .messages-scroll { padding: 14px 12px; }
+        .composer-bar { padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
+      }
 
-      .messages-scroll { flex: 1; overflow-y: auto; padding: 24px 20px; background: var(--canvas); }
-      .messages-inner { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
-      .date-divider { text-align: center; font-size: 11px; font-weight: 500; color: var(--ink-subtle); margin: 12px 0 4px; }
+      .messages-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 18px; background: var(--canvas); }
+      .messages-inner { max-width: 740px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+      .date-divider { text-align: center; font-size: 11px; font-weight: 500; color: var(--ink-subtle); margin: 12px 0 2px; }
 
       .msg-row { display: flex; animation: msgIn 160ms ease-out; }
       .msg-row.mine { justify-content: flex-end; }
       .msg-row.theirs { justify-content: flex-start; }
+      .msg-row.grouped { margin-top: -6px; }
 
-      .bubble { max-width: 82%; border-radius: 16px; padding: 10px 14px; }
-      @media (min-width: 640px) { .bubble { max-width: 68%; } }
-      .bubble.mine { background: var(--accent); color: #f6fbfa; border-bottom-right-radius: 6px; }
-      .bubble.theirs { background: var(--surface-elevated); color: var(--ink); border: 1px solid var(--line); border-bottom-left-radius: 6px; }
+      .bubble { max-width: 85%; border-radius: 16px; padding: 9px 13px; }
+      @media (min-width: 640px) { .bubble { max-width: 68%; padding: 10px 14px; } }
+      .bubble.mine { background: var(--accent); color: #f6fbfa; border-bottom-right-radius: 5px; }
+      .bubble.theirs { background: var(--surface-elevated); color: var(--ink); border: 1px solid var(--line); border-bottom-left-radius: 5px; }
       .bubble.error { background: var(--err-bg); border: 1px solid var(--err-border); color: #fca5a5; }
-      .bubble-text { margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+      .bubble-text { margin: 0; font-size: 14px; line-height: 1.48; white-space: pre-wrap; word-break: break-word; }
 
       .cipher-block {
         margin-top: 10px; border-radius: 8px; padding: 8px 10px;
@@ -439,14 +461,14 @@
       .bubble.theirs .cipher-block { background: var(--canvas); color: var(--ink-muted); border: 1px solid var(--line); }
       .cipher-title { font-weight: 600; margin: 0 0 4px; }
       .cipher-val { margin: 0; }
-      .bubble-time { font-size: 10px; opacity: 0.72; }
+      .bubble-time { font-size: 10px; opacity: 0.7; }
       .bubble-footer {
         margin-top: 4px; display: flex; align-items: center; justify-content: flex-end; gap: 4px;
       }
       .bubble.clickable {
-        cursor: pointer; transition: filter 140ms ease;
+        cursor: pointer; transition: border-color 140ms ease, background 140ms ease;
       }
-      .bubble.clickable:hover { filter: brightness(1.09); }
+      .bubble.clickable:hover { border-color: rgba(255, 255, 255, 0.28); }
       .bubble.clickable:focus-visible { outline: 2px solid var(--dark-accent); outline-offset: 2px; }
       .status-pill {
         display: inline-flex; align-items: center; gap: 5px;
@@ -467,7 +489,7 @@
         background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
       }
       .detail-recipient-top {
-        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
       }
       .detail-recipient-desc {
         margin: 6px 0 0; font-size: 11px; color: var(--ink-subtle); line-height: 1.45;
@@ -482,45 +504,49 @@
       .detail-kv-key { color: var(--ink-subtle); flex-shrink: 0; }
       .detail-kv-val { color: var(--ink); text-align: right; word-break: break-all; }
 
-      .composer-bar { background: var(--surface); border-top: 1px solid var(--line); padding: 12px 20px; flex-shrink: 0; }
-      .composer-form { max-width: 760px; margin: 0 auto; display: flex; align-items: flex-end; gap: 10px; }
+      .composer-bar {
+        background: var(--surface); border-top: 1px solid var(--line);
+        padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px)); flex-shrink: 0;
+      }
+      .composer-form { max-width: 740px; margin: 0 auto; display: flex; align-items: flex-end; gap: 8px; }
       .composer-input {
-        flex: 1; min-height: 44px; max-height: 128px;
-        border: 1px solid var(--line-strong); border-radius: 8px;
+        flex: 1; min-height: 42px; max-height: 120px; field-sizing: content;
+        border: 1px solid var(--line-strong); border-radius: 10px;
         background: var(--canvas); color: var(--ink); font-size: 14px; line-height: 1.45;
-        padding: 10px 14px; resize: none; transition: border-color 150ms ease, background 150ms ease;
+        padding: 10px 13px; resize: none; transition: border-color 150ms ease, background 150ms ease;
       }
       .composer-input::placeholder { color: #647974; }
       .composer-input:focus { border-color: var(--accent); background: var(--surface-elevated); outline: none; }
       .send-btn {
-        width: 44px; height: 44px; border: 0; border-radius: 8px;
+        width: 42px; height: 42px; border: 0; border-radius: 10px;
         background: var(--accent); color: #fff;
         display: flex; align-items: center; justify-content: center;
         cursor: pointer; flex-shrink: 0; transition: background 150ms ease, opacity 150ms ease;
       }
       .send-btn:hover:not(:disabled) { background: var(--accent-hover); }
       .send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-      .composer-err { max-width: 760px; margin: 0 auto 8px; font-size: 12px; color: var(--err); }
+      .composer-err { max-width: 740px; margin: 0 auto 8px; font-size: 12px; color: var(--err); }
 
       .drawer-backdrop {
         position: fixed; inset: 0; z-index: 40;
         background: rgba(0,0,0,0.55); display: flex; justify-content: flex-end;
       }
-      @media (min-width: 1024px) {
-        .drawer-backdrop { position: static; inset: auto; z-index: auto; background: transparent; flex-shrink: 0; }
-      }
       .drawer {
-        width: 100%; max-width: 320px; height: 100%;
+        width: min(336px, 92vw); max-width: 100%; height: 100%;
         background: var(--surface); border-left: 1px solid var(--line);
         display: flex; flex-direction: column;
       }
+      @media (min-width: 1024px) {
+        .drawer-backdrop { position: static; inset: auto; z-index: auto; background: transparent; flex-shrink: 0; }
+        .drawer { width: 320px; }
+      }
       .drawer-head {
-        height: 64px; padding: 0 20px; border-bottom: 1px solid var(--line);
-        display: flex; align-items: center; justify-content: space-between;
+        height: 60px; padding: 0 18px; border-bottom: 1px solid var(--line);
+        display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
       }
       .drawer-head h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
-      .drawer-body { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 20px; }
-      .drawer-section { border-top: 1px solid var(--line); padding-top: 20px; }
+      .drawer-body { flex: 1; min-height: 0; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 18px; }
+      .drawer-section { border-top: 1px solid var(--line); padding-top: 18px; }
       .fp-box {
         margin-top: 8px; background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
         font-family: var(--font-mono); font-size: 11px; line-height: 1.65; color: #c7d9d4; word-break: break-all;
@@ -531,18 +557,24 @@
         display: flex; align-items: center; justify-content: center; padding: 16px;
       }
       .modal {
-        width: 100%; max-width: 440px; background: var(--surface);
-        border: 1px solid var(--line-strong); border-radius: 12px;
+        width: 100%; max-width: 460px; max-height: min(88dvh, 720px);
+        background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px;
         box-shadow: 0 24px 60px rgba(0,0,0,0.55); overflow: hidden;
+        display: flex; flex-direction: column;
       }
       .modal-head {
         padding: 16px 20px; border-bottom: 1px solid var(--line);
-        display: flex; align-items: center; justify-content: space-between;
+        display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        flex-shrink: 0;
       }
-      .modal-head h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--ink); }
-      .modal-body { padding: 20px; }
-      .search-results { margin-top: 16px; max-height: 280px; overflow-y: auto; }
-      .empty-mini { padding: 36px 16px; text-align: center; }
+      .modal-head h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 18px 20px; }
+      .modal-foot {
+        padding: 14px 20px; border-top: 1px solid var(--line);
+        background: var(--surface); flex-shrink: 0;
+      }
+      .search-results { margin-top: 12px; border-top: 1px solid var(--line); }
+      .empty-mini { padding: 32px 16px; text-align: center; }
       .empty-mini p { margin: 0; font-size: 13px; font-weight: 500; color: var(--ink); }
       .empty-mini span { display: block; margin-top: 4px; font-size: 12px; color: var(--ink-subtle); line-height: 1.5; }
 
@@ -565,21 +597,25 @@
         margin-top: 12px; display: flex; align-items: center; justify-content: space-between;
         gap: 8px; font-size: 12px; color: var(--ink-muted);
       }
-      .group-count { font-size: 11px; font-weight: 600; color: var(--dark-accent); }
+      .group-count { font-size: 11px; font-weight: 600; color: var(--dark-accent); white-space: nowrap; }
       .group-count.full { color: #f5b971; }
-      .group-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+      .group-chips {
+        display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px;
+        max-height: 96px; overflow-y: auto; padding-right: 2px;
+      }
       .member-chip {
         display: inline-flex; align-items: center; gap: 6px;
         background: var(--accent-soft); color: var(--accent-ink);
         border: 1px solid rgba(123, 212, 191, 0.28); border-radius: 6px;
-        padding: 4px 8px; font-size: 12px; font-weight: 500;
+        padding: 4px 8px; font-size: 12px; font-weight: 500; max-width: 100%;
       }
+      .member-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .member-chip.self {
         background: var(--surface-elevated); color: var(--ink-muted); border-color: var(--line);
       }
       .member-chip button {
         border: 0; background: transparent; color: inherit; padding: 0; cursor: pointer;
-        display: inline-flex; align-items: center; justify-content: center; opacity: 0.78;
+        display: inline-flex; align-items: center; justify-content: center; opacity: 0.78; flex-shrink: 0;
       }
       .member-chip button:hover { opacity: 1; color: #fff; }
       .pick-indicator {
@@ -593,9 +629,12 @@
       }
       .conv-item.disabled-pick { opacity: 0.45; cursor: not-allowed; }
       .conv-item.disabled-pick:hover { background: transparent; }
-      .avatar-group { border-radius: 12px; }
+      .avatar-group { border-radius: 11px; }
       .bubble-sender {
-        margin: 0 0 3px; font-size: 11px; font-weight: 600; color: var(--dark-accent);
+        margin: 0; font-size: 11.5px; font-weight: 600; color: var(--dark-accent);
+      }
+      .bubble-sender-inline {
+        font-size: 10.5px; font-weight: 500; color: #f9a8d4;
       }
       .group-member-list {
         display: flex; flex-direction: column; margin-top: 8px;
@@ -613,8 +652,7 @@
         color: var(--ink-subtle); letter-spacing: 0.02em;
       }
       .clean-member-list {
-        margin-top: 12px; max-height: 54vh; overflow-y: auto;
-        border-top: 1px solid var(--line);
+        margin-top: 12px; border-top: 1px solid var(--line);
       }
       .clean-member-row {
         display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -636,7 +674,7 @@
       }
       .clean-member-meta {
         margin: 2px 0 0; font-size: 11.5px; color: var(--ink-muted);
-        display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+        display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
       }
       .clean-member-right {
         display: flex; align-items: center; gap: 6px; flex-shrink: 0;
@@ -726,7 +764,6 @@
         background: var(--canvas); border: 1px solid var(--line);
         color: var(--ink-muted); font-size: 12px; line-height: 1.5;
       }
-      .modal-scroll { max-height: 82vh; overflow-y: auto; }
 
       /* Google account labels & pink vs green security tones */
       .name-with-badge {
@@ -885,6 +922,11 @@
         display: flex; align-items: center; gap: 8px; flex-shrink: 0;
       }
       @media (max-width: 520px) {
+        .modal-backdrop { padding: 10px; }
+        .modal { max-height: 92dvh; }
+        .modal-head { padding: 14px 16px; }
+        .modal-body { padding: 15px 16px; }
+        .modal-foot { padding: 12px 16px; }
         .admin-head { padding: 14px 16px; }
         .admin-tabs-wrap { padding: 10px 14px 0; }
         .admin-body { padding: 14px 16px; }
@@ -896,8 +938,8 @@
         .admin-foot-actions { width: 100%; }
         .admin-foot-actions .btn { flex: 1; }
       }
-      .conv-item.active.tone-green { background: rgba(23, 132, 108, 0.18); }
-      .conv-item.active.tone-pink { background: rgba(219, 39, 119, 0.16); }
+      .conv-item.active.tone-green { background: rgba(23, 132, 108, 0.16); }
+      .conv-item.active.tone-pink { background: rgba(219, 39, 119, 0.14); }
 
       /* Message box color coding: green = normal users only, pink = includes Google account */
       .bubble.mine.tone-green { background: #17846c; color: #f6fbfa; border: 1px solid #22a084; border-bottom-right-radius: 6px; }
@@ -913,7 +955,7 @@
       .bubble.clickable.tone-pink:focus-visible { outline-color: #f472b6; }
       .bubble-sender.tone-pink { color: #f9a8d4; }
       .bubble-sender-row {
-        display: flex; align-items: center; gap: 6px; margin: 0 0 3px; flex-wrap: wrap;
+        display: flex; align-items: center; gap: 5px; margin: 0 0 3px; flex-wrap: wrap;
       }
       .bubble-sender-row .bubble-sender { margin: 0; }
 
@@ -944,8 +986,8 @@
         color: #fbcfe8;
       }
       .tone-dot {
-        display: inline-block; width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0;
-        margin-right: 4px; vertical-align: middle;
+        display: inline-block; width: 7px; height: 7px; border-radius: 999px; flex-shrink: 0;
+        vertical-align: middle;
       }
       .tone-dot.green { background: #34d399; }
       .tone-dot.pink { background: #f472b6; }
@@ -3793,20 +3835,17 @@
                 h(
                   'div',
                   { className: 'conv-top' },
-                  h(
-                    'div',
-                    { className: 'name-with-badge' },
-                    h('span', { className: 'conv-name', text: formatHandle(u.username) }),
-                    uIsGoogle ? googleBadgeEl() : null,
-                  ),
+                  h('span', { className: 'conv-name', text: formatHandle(u.username) }),
                 ),
-                h('p', {
-                  className: 'conv-preview mono tabular',
-                  style: 'font-size:11px;margin-top:2px;',
-                  text: uIsGoogle
-                    ? `Pink chat · ${formatFpShort(u.keyFingerprint)}`
-                    : `Green chat · ${formatFpShort(u.keyFingerprint)}`,
-                }),
+                h(
+                  'p',
+                  { className: 'clean-member-meta' },
+                  uIsGoogle
+                    ? h('span', { className: 'role-text-google', text: 'Google account' })
+                    : h('span', { text: 'Standard key' }),
+                  h('span', { 'aria-hidden': 'true', text: '·' }),
+                  h('span', { text: uIsGoogle ? 'Pink chat' : 'Green chat' }),
+                ),
               ),
               isGroupMode
                 ? h(
@@ -4797,6 +4836,9 @@
             const isGroup = conv.type === 'group';
             const hasGoogle = convHasGoogleAccount(conv);
             const toneClass = hasGoogle ? 'tone-pink' : 'tone-green';
+            const previewCopy =
+              state.previews[conv.id] ||
+              (isGroup ? `${conv.members.length} members` : 'No messages yet');
             convList.appendChild(
               h(
                 'button',
@@ -4812,24 +4854,22 @@
                   h(
                     'div',
                     { className: 'conv-top' },
-                    h(
-                      'div',
-                      { className: 'name-with-badge' },
-                      h('span', { className: `tone-dot ${hasGoogle ? 'pink' : 'green'}`, 'aria-hidden': 'true' }),
-                      h('span', { className: 'conv-name', text: conv.title }),
-                      hasGoogle ? googleBadgeEl() : null,
-                    ),
+                    h('span', { className: 'conv-name', text: conv.title }),
                     h('span', { className: 'conv-time tabular', text: formatSidebarTime(conv.lastMessageAt) }),
                   ),
                   h(
                     'div',
                     { className: 'conv-bottom' },
-                    h('p', {
-                      className: `conv-preview ${unread > 0 ? 'unread' : ''}`,
-                      text:
-                        state.previews[conv.id] ||
-                        (isGroup ? `${conv.members.length} members · Encrypted group` : 'End-to-end encrypted chat'),
-                    }),
+                    h(
+                      'div',
+                      { className: 'conv-meta-inline' },
+                      h('span', { className: `tone-dot ${hasGoogle ? 'pink' : 'green'}`, 'aria-hidden': 'true' }),
+                      hasGoogle ? h('span', { className: 'conv-google-tag', text: 'Google account ·' }) : null,
+                      h('p', {
+                        className: `conv-preview ${unread > 0 ? 'unread' : ''}`,
+                        text: previewCopy,
+                      }),
+                    ),
                     unread > 0
                       ? h('span', { className: 'unread-badge tabular', text: unread > 99 ? '99+' : String(unread) })
                       : null,
@@ -4895,18 +4935,12 @@
               createAvatar(state.user.username, 'sm'),
               h(
                 'div',
-                { style: 'min-width:0;' },
-                h(
-                  'div',
-                  { className: 'name-with-badge' },
-                  h('p', { className: 'account-name', text: formatHandle(state.user.username) }),
-                ),
-                h(
-                  'div',
-                  { style: 'display:flex;align-items:center;gap:6px;margin-top:2px;flex-wrap:wrap;' },
-                  isGoogleAccount(state.user) ? googleBadgeEl() : null,
-                  h('p', { className: 'account-fp mono tabular', style: 'margin:0;', text: formatFpShort(state.user.keyFingerprint) }),
-                ),
+                { style: 'min-width:0;flex:1;' },
+                h('p', { className: 'account-name', text: formatHandle(state.user.username) }),
+                h('p', {
+                  className: `account-sub ${isGoogleAccount(state.user) ? 'google' : ''}`,
+                  text: isGoogleAccount(state.user) ? 'Google account' : '10k key active',
+                }),
               ),
             ),
             h(
@@ -4943,11 +4977,11 @@
               h('h1', { className: 'empty-title', text: 'End-to-end encrypted messaging' }),
               h('p', {
                 className: 'empty-desc',
-                text: `Start a direct chat or an encrypted group chat (up to ${MAX_GROUP_MEMBERS} members). Messages are encrypted locally before syncing through Firebase.`,
+                text: `Start a private chat or a group up to ${MAX_GROUP_MEMBERS} members.`,
               }),
               h(
                 'div',
-                { style: 'display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:24px;' },
+                { style: 'display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:22px;' },
                 h(
                   'button',
                   {
@@ -4956,7 +4990,7 @@
                     onClick: () => openNewChatModal('direct'),
                   },
                   iconEl('compose'),
-                  h('span', { text: 'Start a new chat' }),
+                  h('span', { text: 'New chat' }),
                 ),
                 h(
                   'button',
@@ -4966,7 +5000,7 @@
                     onClick: () => openNewChatModal('group'),
                   },
                   iconEl('users'),
-                  h('span', { text: `New group (max ${MAX_GROUP_MEMBERS})` }),
+                  h('span', { text: 'New group' }),
                 ),
               ),
             ),
@@ -4982,36 +5016,45 @@
             msgInner.appendChild(
               h(
                 'div',
-                { className: 'empty-mini', style: 'padding:64px 20px;' },
+                { className: 'empty-mini', style: 'padding:56px 20px;' },
                 h('p', {
                   text: isGroup
-                    ? `Encrypted group: ${activeConv.name}`
-                    : `Encrypted channel with ${formatHandle(activeConv.peer.username)}`,
+                    ? `${activeConv.name} · ${activeConv.members.length} members`
+                    : formatHandle(activeConv.peer.username),
                 }),
                 h('span', {
                   text: activeHasGoogle
-                    ? 'This chat includes a Google account, so message boxes are pink (lower security than standard 10,000-character key accounts).'
-                    : isGroup
-                      ? `Normal accounts only — message boxes are green. Encrypted separately for each of the ${activeConv.members.length} members.`
-                      : 'Normal accounts only — message boxes are green. Encrypted locally with ECDH P-256 and AES-256-GCM.',
+                    ? 'Pink chat · Includes Google account'
+                    : 'Green chat · End-to-end encrypted',
                 }),
               ),
             );
           } else {
             let prevDate = '';
+            let prevSender = '';
+            let prevTimeMs = 0;
             for (const msg of state.messages) {
               const heading = formatDateHeading(msg.createdAt);
-              if (heading !== prevDate) {
+              const dateChanged = heading !== prevDate;
+              if (dateChanged) {
                 msgInner.appendChild(h('div', { className: 'date-divider', text: heading }));
                 prevDate = heading;
               }
+              const msgTimeMs = new Date(msg.createdAt).getTime() || 0;
+              const isGrouped =
+                !dateChanged &&
+                prevSender === msg.senderUsername &&
+                Math.abs(msgTimeMs - prevTimeMs) <= 5 * 60 * 1000;
+              prevSender = msg.senderUsername;
+              prevTimeMs = msgTimeMs;
+
               const isMine = msg.senderUsername === state.user.username;
               const senderRec = activeConv.peersMap && activeConv.peersMap[msg.senderUsername];
               const senderIsGoogle = isGoogleAccount(senderRec || msg.senderUsername);
               msgInner.appendChild(
                 h(
                   'div',
-                  { className: `msg-row ${isMine ? 'mine' : 'theirs'}` },
+                  { className: `msg-row ${isMine ? 'mine' : 'theirs'} ${isGrouped ? 'grouped' : ''}` },
                   h(
                     'div',
                     {
@@ -5039,12 +5082,14 @@
                           }
                         : null,
                     },
-                    isGroup && !isMine
+                    isGroup && !isMine && !isGrouped
                       ? h(
                           'div',
                           { className: 'bubble-sender-row' },
                           h('p', { className: `bubble-sender ${msgTone}`, text: formatHandle(msg.senderUsername) }),
-                          senderIsGoogle ? googleBadgeEl() : null,
+                          senderIsGoogle
+                            ? h('span', { className: 'bubble-sender-inline', text: '· Google account' })
+                            : null,
                         )
                       : null,
                     h('p', { className: 'bubble-text', text: msg.decryptionError || msg.plaintext }),
@@ -5056,8 +5101,8 @@
                             className: 'cipher-title',
                             text:
                               msg.storageState === 'relay-pending'
-                                ? `Encrypted relay in Firebase · awaiting receipt (${msg.algorithm})`
-                                : `Stored locally encrypted · deleted from Firebase (${msg.algorithm})`,
+                                ? `Encrypted relay in Firebase (${msg.algorithm})`
+                                : `Stored locally encrypted (${msg.algorithm})`,
                           }),
                           h('p', { className: 'cipher-val', text: msg.ciphertext }),
                           h('p', { className: 'cipher-val', style: 'margin-top:4px;opacity:0.8;', text: `IV: ${msg.iv}` }),
@@ -5223,33 +5268,32 @@
                   createConvAvatar(activeConv, 'md'),
                   h(
                     'div',
-                    { style: 'min-width:0;' },
-                    h(
-                      'div',
-                      { className: 'name-with-badge' },
-                      h('p', { className: 'conv-name', text: activeConv.title }),
-                      isGroup && isGroupAdmin(activeConv) ? adminBadgeEl() : null,
-                      activeHasGoogle ? googleBadgeEl() : null,
-                    ),
+                    { className: 'chat-header-titles' },
+                    h('p', { className: 'conv-name', text: activeConv.title }),
                     isGroup
                       ? h(
                           'button',
                           {
                             type: 'button',
-                            className: 'conv-preview header-link-btn',
+                            className: 'chat-header-sub header-link-btn',
                             title: 'View group members',
-                            text: activeHasGoogle
-                              ? `${activeConv.members.length} members · Pink chat (includes Google account)`
-                              : `${activeConv.members.length} members · Green chat (standard accounts)`,
                             onClick: openGroupMembersModal,
                           },
+                          h('span', { className: `tone-dot ${activeHasGoogle ? 'pink' : 'green'}`, 'aria-hidden': 'true' }),
+                          h('span', { className: 'tabular', text: `${activeConv.members.length} members` }),
+                          isGroupAdmin(activeConv) ? h('span', { 'aria-hidden': 'true', text: '·' }) : null,
+                          isGroupAdmin(activeConv) ? h('span', { className: 'role-text-admin', text: 'Admin' }) : null,
+                          activeHasGoogle ? h('span', { 'aria-hidden': 'true', text: '·' }) : null,
+                          activeHasGoogle ? h('span', { className: 'role-text-google', text: 'Google account' }) : null,
                         )
-                      : h('p', {
-                          className: 'conv-preview',
-                          text: activeHasGoogle
-                            ? 'Includes Google account · Lower security (pink)'
-                            : 'Normal accounts only · End-to-end encrypted (green)',
-                        }),
+                      : h(
+                          'p',
+                          { className: 'chat-header-sub' },
+                          h('span', { className: `tone-dot ${activeHasGoogle ? 'pink' : 'green'}`, 'aria-hidden': 'true' }),
+                          activeHasGoogle
+                            ? h('span', { className: 'role-text-google', text: 'Google account · Pink chat' })
+                            : h('span', { text: 'Standard key · Green chat' }),
+                        ),
                   ),
                 ),
                 h(
@@ -5315,7 +5359,7 @@
                   { className: 'composer-form', onSubmit: (e) => { e.preventDefault(); sendCurrent(); } },
                   h('textarea', {
                     id: 'composer-input',
-                    rows: '1',
+                    rows: String(Math.min(5, Math.max(1, (state.draft || '').split('\n').length))),
                     className: 'composer-input',
                     maxlength: String(MAX_MESSAGE_CHARS),
                     placeholder: isGroup
@@ -5324,6 +5368,7 @@
                     value: state.draft,
                     onInput: (e) => {
                       state.draft = e.target.value;
+                      e.target.rows = Math.min(5, Math.max(1, e.target.value.split('\n').length));
                       const sendBtn = document.getElementById('composer-send-btn');
                       if (sendBtn) sendBtn.disabled = state.sending || !state.draft.trim();
                     },
@@ -5394,19 +5439,17 @@
                       createConvAvatar(activeConv, 'lg'),
                       h(
                         'div',
-                        { style: 'min-width:0;' },
+                        { style: 'min-width:0;flex:1;' },
+                        h('p', { className: 'conv-name', style: 'font-size:15px;', text: activeConv.title }),
                         h(
-                          'div',
-                          { className: 'name-with-badge' },
-                          h('p', { className: 'conv-name', style: 'font-size:16px;', text: activeConv.title }),
-                          activeHasGoogle ? googleBadgeEl() : null,
+                          'p',
+                          { className: 'clean-member-meta' },
+                          h('span', {
+                            text: isGroup ? `${activeConv.members.length} members` : 'Direct chat',
+                          }),
+                          activeHasGoogle ? h('span', { 'aria-hidden': 'true', text: '·' }) : null,
+                          activeHasGoogle ? h('span', { className: 'role-text-google', text: 'Google account' }) : null,
                         ),
-                        h('p', {
-                          className: 'conv-preview',
-                          text: isGroup
-                            ? `${activeConv.members.length} members · End-to-end encrypted`
-                            : 'End-to-end encrypted',
-                        }),
                       ),
                     ),
                     h(
@@ -5505,13 +5548,18 @@
                                             text: formatHandle(m.username),
                                           }),
                                           mIsMe ? h('span', { className: 'clean-member-you', text: '(you)' }) : null,
-                                          mIsAdmin ? adminBadgeEl() : null,
-                                          mIsGoogle ? googleBadgeEl() : null,
                                         ),
-                                        h('p', {
-                                          className: 'group-member-fp tabular',
-                                          text: `Key ${formatFpShort(m.keyFingerprint)}`,
-                                        }),
+                                        h(
+                                          'p',
+                                          { className: 'clean-member-meta' },
+                                          mIsAdmin
+                                            ? h('span', { className: 'role-text-admin', text: 'Admin' })
+                                            : h('span', { text: 'Member' }),
+                                          mIsGoogle ? h('span', { 'aria-hidden': 'true', text: '·' }) : null,
+                                          mIsGoogle ? h('span', { className: 'role-text-google', text: 'Google account' }) : null,
+                                          h('span', { 'aria-hidden': 'true', text: '·' }),
+                                          h('span', { className: 'mono tabular', text: formatFpShort(m.keyFingerprint) }),
+                                        ),
                                       ),
                                     ),
                                     copyBtn(`member-${m.username}`, m.keyFingerprint),
@@ -5656,10 +5704,10 @@
                 ),
                 h(
                   'div',
-                  { className: 'modal-body' },
+                  { className: 'admin-tabs-wrap' },
                   h(
                     'div',
-                    { className: 'mini-tabs', role: 'tablist' },
+                    { className: 'mini-tabs', role: 'tablist', style: 'margin-bottom:12px;' },
                     h('button', {
                       type: 'button',
                       role: 'tab',
@@ -5689,16 +5737,20 @@
                       },
                     }),
                   ),
-                  groupNameInput,
+                ),
+                h(
+                  'div',
+                  { className: 'modal-body' },
+                  groupNameInput ? h('div', { style: 'margin-top:-12px;' }, groupNameInput) : null,
                   isGroupMode
                     ? h(
                         'div',
                         { className: 'group-meta-row' },
-                        h('span', { text: 'Members (including you)' }),
+                        h('span', { text: 'Selected members' }),
                         h('span', {
                           className: `group-count tabular ${isFull ? 'full' : ''}`,
                           text: isFull
-                            ? `${totalCount} / ${MAX_GROUP_MEMBERS} (max reached)`
+                            ? `${totalCount} / ${MAX_GROUP_MEMBERS} (max)`
                             : `${totalCount} / ${MAX_GROUP_MEMBERS}`,
                         }),
                       )
@@ -5710,15 +5762,15 @@
                         h(
                           'span',
                           { className: `member-chip self ${isGoogleAccount(state.user) ? 'google' : ''}` },
+                          isGoogleAccount(state.user) ? h('span', { className: 'tone-dot pink', 'aria-hidden': 'true' }) : null,
                           h('span', { text: `${formatHandle(state.user.username)} (you)` }),
-                          isGoogleAccount(state.user) ? googleBadgeEl() : null,
                         ),
                         ...state.groupSelected.map((m) =>
                           h(
                             'span',
                             { className: `member-chip ${isGoogleAccount(m) ? 'google' : ''}` },
+                            isGoogleAccount(m) ? h('span', { className: 'tone-dot pink', 'aria-hidden': 'true' }) : null,
                             h('span', { text: formatHandle(m.username) }),
-                            isGoogleAccount(m) ? googleBadgeEl() : null,
                             h(
                               'button',
                               {
@@ -5739,27 +5791,31 @@
                   isGroupMode && (isGoogleAccount(state.user) || state.groupSelected.some((m) => isGoogleAccount(m)))
                     ? h('p', {
                         className: 'google-auth-note',
-                        text: 'This group includes a Google account, so message boxes will be pink (lower security).',
+                        text: 'Includes Google account — message boxes will be pink (lower security).',
                       })
                     : null,
                   h(
                     'div',
-                    { className: 'search-wrap', style: isGroupMode ? 'margin-top:12px;' : 'margin-top:14px;' },
+                    { className: 'search-wrap', style: isGroupMode ? 'margin-top:12px;' : 'margin-top:0;' },
                     h('span', { className: 'search-icon' }, iconEl('search')),
                     modalInput,
                   ),
                   state.groupError
-                    ? h('p', { className: 'helper helper-err', role: 'alert', style: 'margin-top:8px;', text: state.groupError })
+                    ? h('p', { className: 'helper helper-err', role: 'alert', style: 'margin-top:8px;min-height:0;', text: state.groupError })
                     : null,
                   h('div', { id: 'modal-search-results', className: 'search-results' }),
-                  isGroupMode
-                    ? h(
+                ),
+                isGroupMode
+                  ? h(
+                      'div',
+                      { className: 'modal-foot' },
+                      h(
                         'button',
                         {
                           id: 'create-group-btn',
                           type: 'button',
                           className: 'btn btn-primary',
-                          style: 'width:100%;margin-top:14px;',
+                          style: 'width:100%;',
                           disabled:
                             state.creatingGroup ||
                             !state.groupName.trim() ||
@@ -5768,9 +5824,9 @@
                         },
                         state.creatingGroup ? iconEl('spinner') : iconEl('users'),
                         h('span', { text: state.creatingGroup ? 'Creating group...' : 'Create encrypted group' }),
-                      )
-                    : null,
-                ),
+                      ),
+                    )
+                  : null,
               ),
             ),
           );
@@ -5903,7 +5959,7 @@
               },
               h(
                 'div',
-                { className: 'modal modal-scroll' },
+                { className: 'modal' },
                 h(
                   'div',
                   { className: 'modal-head' },
@@ -6247,7 +6303,7 @@
                 },
                 h(
                   'div',
-                  { className: 'modal modal-scroll' },
+                  { className: 'modal' },
                   h(
                     'div',
                     { className: 'modal-head' },
@@ -6408,10 +6464,6 @@
             const isMMe = u === normalizeUsername(state.user.username);
             const isMAdmin = adminSet.has(u);
             const isMGoogle = isGoogleAccount(m);
-            const metaParts = [];
-            if (isMAdmin) metaParts.push('Group admin');
-            else metaParts.push('Member');
-            if (isMGoogle) metaParts.push('Google account');
 
             return h(
               'div',
@@ -6429,17 +6481,16 @@
                     h('span', { className: 'clean-member-name', text: formatHandle(m.username) }),
                     isMMe ? h('span', { className: 'clean-member-you', text: '(you)' }) : null,
                   ),
-                  h('p', {
-                    className: 'clean-member-meta',
-                    text: metaParts.join(' · '),
-                  }),
+                  h(
+                    'p',
+                    { className: 'clean-member-meta' },
+                    isMAdmin
+                      ? h('span', { className: 'role-text-admin', text: 'Admin' })
+                      : h('span', { text: 'Member' }),
+                    isMGoogle ? h('span', { 'aria-hidden': 'true', text: '·' }) : null,
+                    isMGoogle ? h('span', { className: 'role-text-google', text: 'Google account' }) : null,
+                  ),
                 ),
-              ),
-              h(
-                'div',
-                { className: 'clean-member-right' },
-                isMAdmin ? adminBadgeEl() : null,
-                isMGoogle ? googleBadgeEl() : null,
               ),
             );
           };
@@ -6460,35 +6511,39 @@
                 h(
                   'div',
                   { className: 'modal-head' },
-                  h('h2', { text: activeConv.title }),
-                  h(
-                    'button',
-                    { type: 'button', className: 'icon-btn', 'aria-label': 'Close group members', onClick: closeGroupMembersModal },
-                    iconEl('close'),
-                  ),
-                ),
-                h(
-                  'div',
-                  { className: 'modal-body' },
                   h(
                     'div',
-                    { className: 'group-meta-row', style: 'margin-top:0;' },
-                    h('span', {
-                      className: 'tabular',
+                    { className: 'admin-head-titles' },
+                    h('h2', { text: activeConv.title }),
+                    h('p', {
+                      className: 'admin-head-sub tabular',
                       text: `${sortedMembers.length} / ${MAX_GROUP_MEMBERS} members · ${allAdmins.length} ${allAdmins.length === 1 ? 'admin' : 'admins'}`,
                     }),
+                  ),
+                  h(
+                    'div',
+                    { style: 'display:flex;align-items:center;gap:8px;flex-shrink:0;' },
                     isGroupAdmin(activeConv)
                       ? h('button', {
                           type: 'button',
                           className: 'link-btn',
-                          text: 'Manage group',
+                          text: 'Manage',
                           onClick: () => {
                             closeGroupMembersModal();
                             openGroupSettingsModal(activeConv);
                           },
                         })
                       : null,
+                    h(
+                      'button',
+                      { type: 'button', className: 'icon-btn', 'aria-label': 'Close group members', onClick: closeGroupMembersModal },
+                      iconEl('close'),
+                    ),
                   ),
+                ),
+                h(
+                  'div',
+                  { className: 'modal-body' },
                   sortedMembers.length > 5
                     ? h(
                         'div',
