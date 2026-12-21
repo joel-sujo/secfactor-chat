@@ -439,7 +439,48 @@
       .bubble.theirs .cipher-block { background: var(--canvas); color: var(--ink-muted); border: 1px solid var(--line); }
       .cipher-title { font-weight: 600; margin: 0 0 4px; }
       .cipher-val { margin: 0; }
-      .bubble-time { margin-top: 4px; font-size: 10px; text-align: right; opacity: 0.72; }
+      .bubble-time { font-size: 10px; opacity: 0.72; }
+      .bubble-footer {
+        margin-top: 4px; display: flex; align-items: center; justify-content: flex-end; gap: 4px;
+      }
+      .bubble.clickable {
+        cursor: pointer; transition: filter 140ms ease;
+      }
+      .bubble.clickable:hover { filter: brightness(1.09); }
+      .bubble.clickable:focus-visible { outline: 2px solid var(--dark-accent); outline-offset: 2px; }
+      .status-pill {
+        display: inline-flex; align-items: center; gap: 5px;
+        padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 600;
+        white-space: nowrap; flex-shrink: 0;
+      }
+      .status-pill.local {
+        background: var(--accent-soft); color: var(--accent-ink); border: 1px solid rgba(123, 212, 191, 0.28);
+      }
+      .status-pill.server {
+        background: rgba(245, 185, 113, 0.14); color: #f5b971; border: 1px solid rgba(245, 185, 113, 0.32);
+      }
+      .status-pill.checking {
+        background: var(--surface-elevated); color: var(--ink-muted); border: 1px solid var(--line);
+      }
+      .detail-recipient-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+      .detail-recipient-card {
+        background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+      }
+      .detail-recipient-top {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      }
+      .detail-recipient-desc {
+        margin: 6px 0 0; font-size: 11px; color: var(--ink-subtle); line-height: 1.45;
+      }
+      .detail-kv-grid {
+        margin-top: 12px; background: var(--canvas); border: 1px solid var(--line);
+        border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
+      }
+      .detail-kv-row {
+        display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 12px;
+      }
+      .detail-kv-key { color: var(--ink-subtle); flex-shrink: 0; }
+      .detail-kv-val { color: var(--ink); text-align: right; word-break: break-all; }
 
       .composer-bar { background: var(--surface); border-top: 1px solid var(--line); padding: 12px 20px; flex-shrink: 0; }
       .composer-form { max-width: 760px; margin: 0 auto; display: flex; align-items: flex-end; gap: 10px; }
@@ -743,6 +784,8 @@
         users: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
         settings: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
         clock: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+        moreVert: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>',
+        refresh: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>',
       };
 
       function iconEl(name, color) {
@@ -1837,7 +1880,7 @@
 
       // ---------- Application State (session & private keys stay strictly in memory) ----------
       const state = {
-        mode: 'register',
+        mode: 'signin',
         regStep: 'username',
         regUsername: '',
         regChecking: false,
@@ -1908,6 +1951,9 @@
         settingsCopiedKey: false,
         settingsGenerating: false,
         settingsSaving: false,
+        msgDetailsId: null,
+        msgDetailsRefreshing: false,
+        msgDetailsError: '',
       };
 
       const BASE_TITLE = 'Keylock — End-to-End Encrypted Messaging';
@@ -1929,6 +1975,60 @@
       let msgSnapSeq = 0;
       let hasLoadedConversationsOnce = false;
       const seenLastMsgIds = new Map();
+      let relayPendingByMsg = new Map();
+      let relayStatusLoadedConvId = '';
+      const inFlightMsgRecipients = new Map();
+
+      function getPendingRecipientsForMsg(clientMsgId) {
+        const out = new Set();
+        const serverSet = relayPendingByMsg.get(clientMsgId);
+        if (serverSet) {
+          for (const u of serverSet) out.add(u);
+        }
+        const flightSet = inFlightMsgRecipients.get(clientMsgId);
+        if (flightSet) {
+          for (const u of flightSet) out.add(u);
+        }
+        return out;
+      }
+
+      async function refreshConversationRelayStatus(convId) {
+        if (!db || !convId || state.activeConvId !== convId || state.msgDetailsRefreshing) return;
+        state.msgDetailsRefreshing = true;
+        state.msgDetailsError = '';
+        render();
+        try {
+          const qRef = query(
+            collection(db, 'conversations', convId, 'messages'),
+            where('conversationId', '==', convId),
+            orderBy('createdAt', 'desc'),
+            limit(200),
+          );
+          let snap;
+          try {
+            snap = await getDocs(qRef);
+          } catch (err) {
+            throw err;
+          }
+          if (state.activeConvId !== convId) return;
+          const nextPending = new Map();
+          for (const d of snap.docs) {
+            const data = d.data();
+            const cid = data.clientMsgId || d.id;
+            if (data.recipientUsername) {
+              if (!nextPending.has(cid)) nextPending.set(cid, new Set());
+              nextPending.get(cid).add(data.recipientUsername);
+            }
+          }
+          relayPendingByMsg = nextPending;
+          relayStatusLoadedConvId = convId;
+        } catch {
+          state.msgDetailsError = 'Could not refresh delivery status from Firebase.';
+        } finally {
+          state.msgDetailsRefreshing = false;
+          render();
+        }
+      }
 
       function stopSettingsTimer() {
         if (settingsTickTimer) {
@@ -2075,6 +2175,12 @@
         state.securityOpen = false;
         state.newChatOpen = false;
         state.settingsOpen = false;
+        state.msgDetailsId = null;
+        state.msgDetailsError = '';
+        state.msgDetailsRefreshing = false;
+        relayPendingByMsg = new Map();
+        relayStatusLoadedConvId = '';
+        inFlightMsgRecipients.clear();
         state.settingsGenKey = '';
         state.settingsPendingBundle = null;
         stopSettingsTimer();
@@ -2487,6 +2593,11 @@
         state.loadingMessages = true;
         state.sendError = '';
         state.securityOpen = false;
+        state.msgDetailsId = null;
+        state.msgDetailsError = '';
+        state.msgDetailsRefreshing = false;
+        relayPendingByMsg = new Map();
+        relayStatusLoadedConvId = '';
         state.safetyNumber = isGroup
           ? await computeGroupSafetyNumber(conv.members.map((m) => m.keyFingerprint))
           : await computeSafetyNumber(state.user.keyFingerprint, conv.peer.keyFingerprint);
@@ -2509,10 +2620,16 @@
           async (snap) => {
             const mySeq = ++msgSnapSeq;
             const presentIds = new Set();
+            const nextPending = new Map();
             const rawDocs = snap.docs.slice().reverse();
             for (const d of rawDocs) {
               const data = d.data();
-              presentIds.add(data.clientMsgId || d.id);
+              const cid = data.clientMsgId || d.id;
+              presentIds.add(cid);
+              if (data.recipientUsername) {
+                if (!nextPending.has(cid)) nextPending.set(cid, new Set());
+                nextPending.get(cid).add(data.recipientUsername);
+              }
               await persistAndDeleteIfRecipient(me, convId, d.id, data, isGroup);
             }
             // Any of our own previously-sent messages with no remaining relay docs in Firebase have been delivered & deleted by all recipients.
@@ -2521,12 +2638,15 @@
               if (
                 row.senderUsername === me &&
                 row.storageState === 'relay-pending' &&
-                !presentIds.has(row.clientMsgId)
+                !presentIds.has(row.clientMsgId) &&
+                !inFlightMsgRecipients.has(row.clientMsgId)
               ) {
                 await vaultPutEncryptedMessage(me, row, 'local-encrypted');
               }
             }
             if (mySeq !== msgSnapSeq || state.activeConvId !== convId || !state.user) return;
+            relayPendingByMsg = nextPending;
+            relayStatusLoadedConvId = convId;
             await renderActiveConversationFromVault(me, conv);
             if (state.unreadCounts[convId]) {
               delete state.unreadCounts[convId];
@@ -2581,6 +2701,12 @@
         state.securityOpen = false;
         state.newChatOpen = false;
         state.settingsOpen = false;
+        state.msgDetailsId = null;
+        state.msgDetailsError = '';
+        state.msgDetailsRefreshing = false;
+        relayPendingByMsg = new Map();
+        relayStatusLoadedConvId = '';
+        inFlightMsgRecipients.clear();
         state.settingsGenKey = '';
         state.settingsPendingBundle = null;
         stopSettingsTimer();
@@ -3708,7 +3834,31 @@
                   { className: `msg-row ${isMine ? 'mine' : 'theirs'}` },
                   h(
                     'div',
-                    { className: `bubble ${msg.decryptionError ? 'error' : isMine ? 'mine' : 'theirs'}` },
+                    {
+                      className: `bubble ${msg.decryptionError ? 'error' : isMine ? 'mine' : 'theirs'} ${isMine ? 'clickable' : ''}`,
+                      title: isMine ? 'Click for delivery details' : null,
+                      role: isMine ? 'button' : null,
+                      tabindex: isMine ? '0' : null,
+                      'aria-label': isMine ? 'Message — click for delivery details' : null,
+                      onClick: isMine
+                        ? () => {
+                            if (window.getSelection && String(window.getSelection()).trim()) return;
+                            state.msgDetailsId = msg.clientMsgId || msg.id;
+                            state.msgDetailsError = '';
+                            render();
+                          }
+                        : null,
+                      onKeydown: isMine
+                        ? (e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              state.msgDetailsId = msg.clientMsgId || msg.id;
+                              state.msgDetailsError = '';
+                              render();
+                            }
+                          }
+                        : null,
+                    },
                     isGroup && !isMine
                       ? h('p', { className: 'bubble-sender', text: `@${msg.senderUsername}` })
                       : null,
@@ -3728,7 +3878,11 @@
                           h('p', { className: 'cipher-val', style: 'margin-top:4px;opacity:0.8;', text: `IV: ${msg.iv}` }),
                         )
                       : null,
-                    h('div', { className: 'bubble-time tabular', text: formatMsgTime(msg.createdAt) }),
+                    h(
+                      'div',
+                      { className: 'bubble-footer' },
+                      h('span', { className: 'bubble-time tabular', text: formatMsgTime(msg.createdAt) }),
+                    ),
                   ),
                 ),
               );
@@ -3747,8 +3901,10 @@
             state.sending = true;
             state.sendError = '';
             render();
+            let activeClientMsgId = '';
             try {
               const clientMsgId = createClientMsgId();
+              activeClientMsgId = clientMsgId;
               const nowIso = new Date().toISOString();
               if (activeConv.type === 'group') {
                 // 1. Encrypt 1 self-encrypted copy locally so sender can always decrypt after relay deletion.
@@ -3780,6 +3936,7 @@
                     encrypted,
                   });
                 }
+                inFlightMsgRecipients.set(clientMsgId, new Set(others.map((m) => m.username)));
                 await vaultPutEncryptedMessage(
                   state.user.username,
                   {
@@ -3812,6 +3969,7 @@
                   recipientUsername: activeConv.peer.username,
                   clientMsgId,
                 });
+                inFlightMsgRecipients.set(clientMsgId, new Set([activeConv.peer.username]));
                 // Save sender's own encrypted copy in local vault before relaying via Firebase.
                 await vaultPutEncryptedMessage(
                   state.user.username,
@@ -3841,6 +3999,7 @@
             } catch {
               state.sendError = 'Failed to encrypt and save message to Firebase.';
             } finally {
+              if (activeClientMsgId) inFlightMsgRecipients.delete(activeClientMsgId);
               state.sending = false;
               render();
               scrollMessagesToBottom();
@@ -4661,6 +4820,180 @@
           );
         }
 
+        if (state.msgDetailsId && activeConv) {
+          const detailMsg = state.messages.find((m) => (m.clientMsgId || m.id) === state.msgDetailsId);
+          if (detailMsg && detailMsg.senderUsername === state.user.username) {
+            const msgId = detailMsg.clientMsgId || detailMsg.id;
+            const recipients =
+              activeConv.type === 'group'
+                ? activeConv.members.filter((m) => m.username !== state.user.username)
+                : activeConv.peer
+                  ? [activeConv.peer]
+                  : [];
+            const isLoaded = relayStatusLoadedConvId === activeConv.id;
+            const pendingSet = getPendingRecipientsForMsg(msgId);
+            const serverCount = isLoaded
+              ? recipients.filter((r) => pendingSet.has(r.username)).length
+              : 0;
+            const localCount = isLoaded ? recipients.length - serverCount : 0;
+            const reachedAll = isLoaded && recipients.length > 0 && serverCount === 0;
+            const sentDate = new Date(detailMsg.createdAt);
+            const sentFull = Number.isNaN(sentDate.getTime())
+              ? detailMsg.createdAt
+              : sentDate.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+
+            const closeDetails = () => {
+              state.msgDetailsId = null;
+              state.msgDetailsError = '';
+              render();
+            };
+
+            shell.appendChild(
+              h(
+                'div',
+                {
+                  className: 'modal-backdrop',
+                  role: 'dialog',
+                  'aria-modal': 'true',
+                  'aria-label': 'Message details',
+                  onClick: (e) => { if (e.target === e.currentTarget) closeDetails(); },
+                },
+                h(
+                  'div',
+                  { className: 'modal modal-scroll' },
+                  h(
+                    'div',
+                    { className: 'modal-head' },
+                    h('h2', { text: 'Message details' }),
+                    h(
+                      'button',
+                      { type: 'button', className: 'icon-btn', 'aria-label': 'Close message details', onClick: closeDetails },
+                      iconEl('close'),
+                    ),
+                  ),
+                  h(
+                    'div',
+                    { className: 'modal-body' },
+                    !isLoaded
+                      ? h(
+                          'div',
+                          { className: 'settings-warn', style: 'margin-top:0;display:flex;align-items:center;gap:8px;' },
+                          iconEl('spinner'),
+                          h('span', { text: 'Checking delivery status with Firebase server...' }),
+                        )
+                      : reachedAll
+                        ? h(
+                            'div',
+                            { className: 'settings-ready', style: 'margin-top:0;' },
+                            iconEl('checkCircle'),
+                            h('span', {
+                              text:
+                                recipients.length === 1
+                                  ? 'Reached recipient — saved in their local browser.'
+                                  : `Reached everyone (${localCount} / ${recipients.length} recipients).`,
+                            }),
+                          )
+                        : h(
+                            'div',
+                            { className: 'settings-cooldown', style: 'margin-top:0;' },
+                            iconEl('clock'),
+                            h('span', {
+                              text: `Reached ${localCount} / ${recipients.length} · ${serverCount} still on Firebase server.`,
+                            }),
+                          ),
+                    state.msgDetailsError
+                      ? h('p', { className: 'helper helper-err', role: 'alert', style: 'margin-top:8px;', text: state.msgDetailsError })
+                      : null,
+                    h(
+                      'div',
+                      { className: 'settings-section' },
+                      h(
+                        'div',
+                        { className: 'settings-row' },
+                        h('span', { style: 'font-size:13px;font-weight:600;color:var(--ink);', text: `Recipient delivery (${recipients.length})` }),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'link-btn',
+                            style: 'display:inline-flex;align-items:center;gap:4px;',
+                            disabled: state.msgDetailsRefreshing,
+                            onClick: () => refreshConversationRelayStatus(activeConv.id),
+                          },
+                          iconEl(state.msgDetailsRefreshing ? 'spinner' : 'refresh'),
+                          h('span', { text: state.msgDetailsRefreshing ? 'Checking...' : 'Refresh' }),
+                        ),
+                      ),
+                      h(
+                        'div',
+                        { className: 'detail-recipient-list' },
+                        ...recipients.map((rec) => {
+                          const onServer = isLoaded && pendingSet.has(rec.username);
+                          return h(
+                            'div',
+                            { className: 'detail-recipient-card' },
+                            h(
+                              'div',
+                              { className: 'detail-recipient-top' },
+                              h(
+                                'div',
+                                { className: 'group-member-id' },
+                                createAvatar(rec.username, 'sm'),
+                                h('span', { className: 'conv-name', style: 'font-size:13px;', text: `@${rec.username}` }),
+                              ),
+                              !isLoaded
+                                ? h('span', { className: 'status-pill checking', text: 'Checking...' })
+                                : onServer
+                                  ? h('span', { className: 'status-pill server', text: 'On Firebase server' })
+                                  : h('span', { className: 'status-pill local', text: 'In local browser' }),
+                            ),
+                            h('p', {
+                              className: 'detail-recipient-desc',
+                              text: !isLoaded
+                                ? 'Waiting for live status from Firebase.'
+                                : onServer
+                                  ? 'Encrypted copy is still on the Firebase server waiting for this user to come online.'
+                                  : 'Received by this user, stored encrypted in their local browser, and deleted from Firebase.',
+                            }),
+                          );
+                        }),
+                      ),
+                    ),
+                    h(
+                      'div',
+                      { className: 'detail-kv-grid' },
+                      h(
+                        'div',
+                        { className: 'detail-kv-row' },
+                        h('span', { className: 'detail-kv-key', text: 'Sent at' }),
+                        h('span', { className: 'detail-kv-val tabular', text: sentFull }),
+                      ),
+                      h(
+                        'div',
+                        { className: 'detail-kv-row' },
+                        h('span', { className: 'detail-kv-key', text: 'Your copy' }),
+                        h('span', { className: 'detail-kv-val', text: 'Stored encrypted in your local browser' }),
+                      ),
+                      h(
+                        'div',
+                        { className: 'detail-kv-row' },
+                        h('span', { className: 'detail-kv-key', text: 'Encryption' }),
+                        h('span', { className: 'detail-kv-val mono', style: 'font-size:10px;', text: detailMsg.algorithm || ENCRYPTION_ALGORITHM }),
+                      ),
+                      h(
+                        'div',
+                        { className: 'detail-kv-row' },
+                        h('span', { className: 'detail-kv-key', text: 'Message ID' }),
+                        h('span', { className: 'detail-kv-val mono', style: 'font-size:10px;', text: msgId }),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+        }
+
         if (state.toast) {
           const t = state.toast;
           shell.appendChild(
@@ -4933,7 +5266,11 @@
 
       window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-          if (state.settingsOpen) {
+          if (state.msgDetailsId) {
+            state.msgDetailsId = null;
+            state.msgDetailsError = '';
+            render();
+          } else if (state.settingsOpen) {
             closeSettingsModal();
           } else if (state.newChatOpen) {
             state.newChatOpen = false;
