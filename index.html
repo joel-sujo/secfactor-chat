@@ -396,27 +396,72 @@
       .empty-desc { margin: 8px 0 0; max-width: 360px; font-size: 14px; line-height: 1.55; color: var(--ink-muted); }
 
       .chat-header {
-        height: 60px; background: var(--surface); border-bottom: 1px solid var(--line);
-        padding: 0 18px; display: flex; align-items: center; justify-content: space-between;
-        gap: 10px; flex-shrink: 0;
+        height: 60px;
+        background: rgba(16, 23, 22, 0.92);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--line);
+        padding: 0 18px;
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 12px; flex-shrink: 0; position: relative; z-index: 20;
       }
-      .chat-header-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+      @media (min-width: 1024px) {
+        .chat-header { height: 64px; padding: 0 24px; }
+      }
+      .chat-header-left { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 1; }
       .chat-header-titles { min-width: 0; flex: 1; }
-      .chat-header-sub {
-        display: flex; align-items: center; gap: 5px; margin: 2px 0 0;
-        font-size: 12px; color: var(--ink-muted); min-width: 0;
+      .chat-header-title {
+        margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.015em;
+        color: var(--ink); line-height: 1.25;
         overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       }
-      .chat-header-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-
-      .toggle-btn {
-        border: 0; background: transparent; color: var(--ink-muted); border-radius: 8px;
-        padding: 7px 10px; font-size: 12px; font-weight: 500;
-        display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
-        white-space: nowrap; transition: background 150ms ease, color 150ms ease;
+      .chat-header-sub {
+        display: flex; align-items: center; gap: 6px; margin: 2px 0 0;
+        font-size: 12px; color: var(--ink-muted); min-width: 0; max-width: 100%;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       }
-      .toggle-btn:hover { background: var(--surface-hover); color: var(--ink); }
-      .toggle-btn.active { background: var(--accent-soft); color: var(--accent-ink); }
+      .chat-header-right { display: flex; align-items: center; flex-shrink: 0; position: relative; }
+      .chat-menu-btn {
+        width: 36px; height: 36px; border: 1px solid transparent; border-radius: 9px;
+        background: transparent; color: var(--ink-muted);
+        display: inline-flex; align-items: center; justify-content: center;
+        cursor: pointer; flex-shrink: 0;
+        transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+      }
+      .chat-menu-btn:hover { background: var(--surface-hover); color: var(--ink); }
+      .chat-menu-btn.active {
+        background: var(--surface-elevated); border-color: var(--line-strong); color: var(--ink);
+      }
+      .chat-menu-backdrop { position: fixed; inset: 0; z-index: 44; background: transparent; }
+      .chat-menu-popover {
+        position: absolute; top: calc(100% + 8px); right: 0; z-index: 45;
+        width: 232px; max-width: calc(100vw - 24px);
+        background: var(--surface-elevated); border: 1px solid var(--line-strong);
+        border-radius: 12px; padding: 6px;
+        box-shadow: 0 18px 44px rgba(0,0,0,0.6);
+        animation: toastIn 130ms ease-out;
+      }
+      .chat-menu-item {
+        width: 100%; border: 0; background: transparent; color: var(--ink);
+        border-radius: 8px; padding: 9px 10px; font-size: 13px; font-weight: 500;
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        cursor: pointer; text-align: left;
+        transition: background 130ms ease, color 130ms ease;
+      }
+      .chat-menu-item:hover { background: var(--surface-hover); }
+      .chat-menu-item.active { color: var(--dark-accent); }
+      .chat-menu-item-main {
+        display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--ink-muted);
+      }
+      .chat-menu-item:hover .chat-menu-item-main,
+      .chat-menu-item.active .chat-menu-item-main { color: inherit; }
+      .chat-menu-item-main span:last-child {
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink);
+      }
+      .chat-menu-item.active .chat-menu-item-main span:last-child { color: var(--dark-accent); }
+      .chat-menu-meta { font-size: 11px; font-weight: 600; color: var(--ink-subtle); flex-shrink: 0; }
+      .chat-menu-item.active .chat-menu-meta { color: var(--dark-accent); }
+      .chat-menu-sep { height: 1px; background: var(--line); margin: 4px 6px; }
 
       .mobile-back { display: inline-flex; }
       @media (min-width: 768px) { .mobile-back { display: none; } }
@@ -428,11 +473,9 @@
       @media (max-width: 639px) {
         .chat-header { height: 56px; padding: 0 10px 0 8px; gap: 8px; }
         .chat-header-left { gap: 8px; }
-        .chat-header-right { gap: 2px; }
-        .chat-header .icon-btn, .chat-header .toggle-btn {
-          width: 34px; height: 34px; padding: 0; justify-content: center;
-        }
         .chat-header-left .avatar-md { width: 34px; height: 34px; font-size: 12px; }
+        .chat-header-title { font-size: 14.5px; }
+        .chat-header-sub { font-size: 11.5px; }
         .messages-scroll { padding: 14px 12px; }
         .composer-bar { padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
       }
@@ -703,8 +746,8 @@
       }
       .btn-role-sm:disabled { opacity: 0.4; cursor: not-allowed; }
       .header-link-btn {
-        background: transparent; border: 0; padding: 0; margin: 0;
-        color: inherit; font: inherit; cursor: pointer; text-align: left;
+        background: transparent; border: 0; padding: 0;
+        font-family: inherit; cursor: pointer; text-align: left;
       }
       .header-link-btn:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 
@@ -1234,7 +1277,7 @@
         users: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
         settings: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
         clock: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
-        moreVert: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>',
+        moreVert: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.75"/><circle cx="12" cy="12" r="1.75"/><circle cx="12" cy="19" r="1.75"/></svg>',
         refresh: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>',
       };
 
@@ -2628,6 +2671,7 @@
         searchLoading: false,
         searchError: '',
         inspectCiphertext: false,
+        chatMenuOpen: false,
         securityOpen: false,
         safetyNumber: '',
         copiedField: null,
@@ -2919,6 +2963,7 @@
         state.unreadCounts = {};
         state.toast = null;
         state.draft = '';
+        state.chatMenuOpen = false;
         state.securityOpen = false;
         state.newChatOpen = false;
         state.settingsOpen = false;
@@ -3334,6 +3379,7 @@
                 }
                 state.activeConvId = null;
                 state.messages = [];
+                state.chatMenuOpen = false;
                 state.securityOpen = false;
                 state.groupSettingsOpen = false;
                 state.groupSettingsConvId = null;
@@ -3437,6 +3483,7 @@
         state.messages = [];
         state.loadingMessages = true;
         state.sendError = '';
+        state.chatMenuOpen = false;
         state.securityOpen = false;
         state.groupSettingsOpen = false;
         state.groupSettingsTab = 'members';
@@ -3555,6 +3602,7 @@
         state.activeConvId = null;
         state.messages = [];
         state.draft = '';
+        state.chatMenuOpen = false;
         state.securityOpen = false;
         state.newChatOpen = false;
         state.settingsOpen = false;
@@ -5257,6 +5305,7 @@
                       onClick: () => {
                         if (unsubMessages) { unsubMessages(); unsubMessages = null; }
                         state.activeConvId = null;
+                        state.chatMenuOpen = false;
                         state.securityOpen = false;
                         state.groupSettingsOpen = false;
                         state.groupMembersOpen = false;
@@ -5269,7 +5318,7 @@
                   h(
                     'div',
                     { className: 'chat-header-titles' },
-                    h('p', { className: 'conv-name', text: activeConv.title }),
+                    h('p', { className: 'chat-header-title', text: activeConv.title }),
                     isGroup
                       ? h(
                           'button',
@@ -5277,12 +5326,13 @@
                             type: 'button',
                             className: 'chat-header-sub header-link-btn',
                             title: 'View group members',
-                            onClick: openGroupMembersModal,
+                            onClick: () => {
+                              state.chatMenuOpen = false;
+                              openGroupMembersModal();
+                            },
                           },
                           h('span', { className: `tone-dot ${activeHasGoogle ? 'pink' : 'green'}`, 'aria-hidden': 'true' }),
                           h('span', { className: 'tabular', text: `${activeConv.members.length} members` }),
-                          isGroupAdmin(activeConv) ? h('span', { 'aria-hidden': 'true', text: '·' }) : null,
-                          isGroupAdmin(activeConv) ? h('span', { className: 'role-text-admin', text: 'Admin' }) : null,
                           activeHasGoogle ? h('span', { 'aria-hidden': 'true', text: '·' }) : null,
                           activeHasGoogle ? h('span', { className: 'role-text-google', text: 'Google account' }) : null,
                         )
@@ -5291,8 +5341,8 @@
                           { className: 'chat-header-sub' },
                           h('span', { className: `tone-dot ${activeHasGoogle ? 'pink' : 'green'}`, 'aria-hidden': 'true' }),
                           activeHasGoogle
-                            ? h('span', { className: 'role-text-google', text: 'Google account · Pink chat' })
-                            : h('span', { text: 'Standard key · Green chat' }),
+                            ? h('span', { className: 'role-text-google', text: 'Google account' })
+                            : h('span', { text: 'Encrypted' }),
                         ),
                   ),
                 ),
@@ -5303,50 +5353,119 @@
                     'button',
                     {
                       type: 'button',
-                      className: `toggle-btn ${state.inspectCiphertext ? 'active' : ''}`,
-                      'aria-pressed': String(state.inspectCiphertext),
-                      onClick: () => { state.inspectCiphertext = !state.inspectCiphertext; render(); },
+                      className: `chat-menu-btn ${state.chatMenuOpen ? 'active' : ''}`,
+                      'aria-haspopup': 'menu',
+                      'aria-expanded': String(Boolean(state.chatMenuOpen)),
+                      'aria-label': 'Chat options',
+                      title: 'Chat options',
+                      onClick: (e) => {
+                        e.stopPropagation();
+                        state.chatMenuOpen = !state.chatMenuOpen;
+                        render();
+                      },
                     },
-                    iconEl('code'),
-                    h('span', { className: 'hide-sm', text: state.inspectCiphertext ? 'Hide ciphertext' : 'Inspect ciphertext' }),
+                    iconEl('moreVert'),
                   ),
-                  isGroup
-                    ? h(
-                        'button',
-                        {
-                          type: 'button',
-                          className: `icon-btn ${state.groupMembersOpen ? 'active' : ''}`,
-                          title: 'Group members',
-                          'aria-label': 'Group members',
-                          onClick: openGroupMembersModal,
+                  state.chatMenuOpen
+                    ? h('div', {
+                        className: 'chat-menu-backdrop',
+                        onClick: () => {
+                          state.chatMenuOpen = false;
+                          render();
                         },
-                        iconEl('users'),
+                      })
+                    : null,
+                  state.chatMenuOpen
+                    ? h(
+                        'div',
+                        { className: 'chat-menu-popover', role: 'menu', 'aria-label': 'Chat options' },
+                        isGroup
+                          ? h(
+                              'button',
+                              {
+                                type: 'button',
+                                role: 'menuitem',
+                                className: 'chat-menu-item',
+                                onClick: () => {
+                                  state.chatMenuOpen = false;
+                                  openGroupMembersModal();
+                                },
+                              },
+                              h(
+                                'span',
+                                { className: 'chat-menu-item-main' },
+                                iconEl('users'),
+                                h('span', { text: 'Group members' }),
+                              ),
+                              h('span', { className: 'chat-menu-meta tabular', text: String(activeConv.members.length) }),
+                            )
+                          : null,
+                        isGroup && isGroupAdmin(activeConv)
+                          ? h(
+                              'button',
+                              {
+                                type: 'button',
+                                role: 'menuitem',
+                                className: 'chat-menu-item',
+                                onClick: () => {
+                                  state.chatMenuOpen = false;
+                                  openGroupSettingsModal(activeConv);
+                                },
+                              },
+                              h(
+                                'span',
+                                { className: 'chat-menu-item-main' },
+                                iconEl('settings'),
+                                h('span', { text: 'Group admin panel' }),
+                              ),
+                            )
+                          : null,
+                        isGroup ? h('div', { className: 'chat-menu-sep', role: 'separator' }) : null,
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            role: 'menuitem',
+                            className: `chat-menu-item ${state.securityOpen ? 'active' : ''}`,
+                            onClick: () => {
+                              state.chatMenuOpen = false;
+                              state.securityOpen = !state.securityOpen;
+                              render();
+                            },
+                          },
+                          h(
+                            'span',
+                            { className: 'chat-menu-item-main' },
+                            iconEl('shield'),
+                            h('span', { text: 'Encryption details' }),
+                          ),
+                          state.securityOpen ? iconEl('check') : null,
+                        ),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            role: 'menuitem',
+                            className: `chat-menu-item ${state.inspectCiphertext ? 'active' : ''}`,
+                            onClick: () => {
+                              state.chatMenuOpen = false;
+                              state.inspectCiphertext = !state.inspectCiphertext;
+                              render();
+                            },
+                          },
+                          h(
+                            'span',
+                            { className: 'chat-menu-item-main' },
+                            iconEl('code'),
+                            h('span', { text: 'Inspect ciphertext' }),
+                          ),
+                          h('span', {
+                            className: 'chat-menu-meta',
+                            text: state.inspectCiphertext ? 'On' : 'Off',
+                          }),
+                        ),
                       )
                     : null,
-                  isGroup && isGroupAdmin(activeConv)
-                    ? h(
-                        'button',
-                        {
-                          type: 'button',
-                          className: `icon-btn ${state.groupSettingsOpen ? 'active' : ''}`,
-                          title: 'Group settings',
-                          'aria-label': 'Group settings',
-                          onClick: () => openGroupSettingsModal(activeConv),
-                        },
-                        iconEl('settings'),
-                      )
-                    : null,
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: `icon-btn ${state.securityOpen ? 'active' : ''}`,
-                      title: 'Encryption details',
-                      'aria-label': 'Encryption details',
-                      onClick: () => { state.securityOpen = !state.securityOpen; render(); },
-                    },
-                    iconEl('shield'),
-                  ),
                 ),
               ),
               h('div', { id: 'messages-scroll', className: 'messages-scroll' }, msgInner),
@@ -7480,7 +7599,10 @@
 
       window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-          if (state.msgDetailsId) {
+          if (state.chatMenuOpen) {
+            state.chatMenuOpen = false;
+            render();
+          } else if (state.msgDetailsId) {
             state.msgDetailsId = null;
             state.msgDetailsError = '';
             render();
