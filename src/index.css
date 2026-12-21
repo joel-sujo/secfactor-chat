@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-canvas: #F7F8F8;
+  --color-surface: #FFFFFF;
+  --color-surface-muted: #F1F3F4;
+  --color-line: #E2E6E8;
+  --color-ink: #111618;
+  --color-ink-muted: #525E63;
+  --color-accent: #0F5C4D;
+  --color-accent-hover: #0B473B;
+  --color-accent-soft: #ECF4F2;
+  --color-accent-ink: #0A4035;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
+  }
+
+  button,
+  a,
+  input,
+  textarea {
+    &:focus-visible {
+      outline: 2px solid #0F5C4D;
+      outline-offset: 2px;
+    }
+  }
+}

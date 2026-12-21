@@ -1,0 +1,6 @@
+{
+  "name": "Keylock",
+  "description": "Zero-knowledge end-to-end encrypted web messenger with 10,000-character client-side private keys, challenge-response sign-in, and real-time encrypted chats.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
