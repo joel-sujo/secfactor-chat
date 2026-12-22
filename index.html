@@ -1547,6 +1547,13 @@ Minimum version required to store current data is: `+i+`.
       function encodeSystemEvent(type, actorUsername) {
         return `${SYS_EVENT_PREFIX}${JSON.stringify({ type, actor: normalizeUsername(actorUsername) })}`;
       }
+      function encodeGroupSystemEvent(type, actorUsername, targetUsername) {
+        return `${SYS_EVENT_PREFIX}${JSON.stringify({
+          type,
+          actor: normalizeUsername(actorUsername),
+          target: normalizeUsername(targetUsername),
+        })}`;
+      }
       function encodeReactionEvent(targetMsgId, emoji, actorUsername, ts) {
         return `${SYS_EVENT_PREFIX}${JSON.stringify({
           type: 'reaction',
@@ -1567,6 +1574,23 @@ Minimum version required to store current data is: `+i+`.
             parsed.actor.trim()
           ) {
             return { type: parsed.type, actor: normalizeUsername(parsed.actor) };
+          }
+          if (
+            parsed &&
+            (parsed.type === 'member_added' ||
+              parsed.type === 'member_removed' ||
+              parsed.type === 'admin_added' ||
+              parsed.type === 'admin_removed') &&
+            typeof parsed.actor === 'string' &&
+            parsed.actor.trim() &&
+            typeof parsed.target === 'string' &&
+            parsed.target.trim()
+          ) {
+            return {
+              type: parsed.type,
+              actor: normalizeUsername(parsed.actor),
+              target: normalizeUsername(parsed.target),
+            };
           }
           if (
             parsed &&
@@ -1670,9 +1694,31 @@ Minimum version required to store current data is: `+i+`.
       }
       function formatSystemEventText(sysEvent, conv) {
         if (!sysEvent) return '';
-        const isMe = state.user && normalizeUsername(state.user.username) === sysEvent.actor;
+        const me = state.user ? normalizeUsername(state.user.username) : '';
+        const isMe = Boolean(me && me === sysEvent.actor);
+        const actorLabel = isMe ? 'You' : formatHandle(sysEvent.actor);
+        const targetIsMe = Boolean(me && sysEvent.target && me === sysEvent.target);
+        const targetLabel = targetIsMe ? 'you' : formatHandle(sysEvent.target || '');
         if (sysEvent.type === 'member_left') {
           return isMe ? 'You left the group' : `${formatHandle(sysEvent.actor)} left the group`;
+        }
+        if (sysEvent.type === 'member_added') {
+          return `${actorLabel} added ${targetLabel}`;
+        }
+        if (sysEvent.type === 'member_removed') {
+          if (sysEvent.actor === sysEvent.target) {
+            return isMe ? 'You left the group' : `${formatHandle(sysEvent.actor)} left the group`;
+          }
+          return `${actorLabel} removed ${targetLabel}`;
+        }
+        if (sysEvent.type === 'admin_added') {
+          return `${actorLabel} made ${targetLabel} an admin`;
+        }
+        if (sysEvent.type === 'admin_removed') {
+          if (sysEvent.actor === sysEvent.target) {
+            return isMe ? 'You stepped down as admin' : `${formatHandle(sysEvent.actor)} stepped down as admin`;
+          }
+          return `${actorLabel} removed ${targetLabel} as admin`;
         }
         if (sysEvent.type === 'user_blocked') {
           const peerLabel = conv && conv.peer ? formatHandle(conv.peer.username) : 'this user';
@@ -5716,6 +5762,90 @@ Minimum version required to store current data is: `+i+`.
         }, 2400);
       }
 
+      async function sendGroupSystemEventNotice(conv, actorUsername, recipientMembers, eventType, targetUsername) {
+        if (!conv || conv.type !== 'group' || !state.keyBundle || !state.keyBundle.encPrivateKey) return null;
+        const actor = normalizeUsername(actorUsername);
+        const target = normalizeUsername(targetUsername);
+        if (!actor || !target) return null;
+        const clientMsgId = createClientMsgId();
+        const nowIso = new Date().toISOString();
+        const sysPlaintext = encodeGroupSystemEvent(eventType, actor, target);
+        const sysEvent = { type: eventType, actor, target };
+        const dedupRecipients = new Map();
+        for (const member of Array.isArray(recipientMembers) ? recipientMembers : []) {
+          const u = normalizeUsername(member && member.username);
+          if (!u || u === actor || !member.encPublicKey) continue;
+          if (!dedupRecipients.has(u)) dedupRecipients.set(u, member);
+        }
+        const others = Array.from(dedupRecipients.values());
+        try {
+          const [selfEncrypted, recipientEnvelopes] = await Promise.all([
+            encryptMessage({
+              plaintext: sysPlaintext,
+              myEncPrivateKey: state.keyBundle.encPrivateKey,
+              peerEncPublicKey: state.keyBundle.encPublicKey,
+              conversationId: conv.id,
+              senderUsername: actor,
+              recipientUsername: actor,
+              clientMsgId,
+            }),
+            Promise.all(
+              others.map(async (member) => {
+                const encrypted = await encryptMessage({
+                  plaintext: sysPlaintext,
+                  myEncPrivateKey: state.keyBundle.encPrivateKey,
+                  peerEncPublicKey: member.encPublicKey,
+                  conversationId: conv.id,
+                  senderUsername: actor,
+                  recipientUsername: member.username,
+                  clientMsgId,
+                });
+                return {
+                  recipientUsername: member.username,
+                  relayDocId: createClientMsgId(),
+                  encrypted,
+                };
+              }),
+            ),
+          ]);
+          const localRecord = {
+            id: clientMsgId,
+            conversationId: conv.id,
+            clientMsgId,
+            senderUsername: actor,
+            recipientUsername: actor,
+            ciphertext: selfEncrypted.ciphertext,
+            iv: selfEncrypted.iv,
+            algorithm: selfEncrypted.algorithm,
+            createdAt: nowIso,
+            storageState: 'local-encrypted',
+          };
+          const decCacheKey = makeDecryptCacheKey(localRecord, state.keyBundle.encPublicKey);
+          setDecryptedCacheEntry(decCacheKey, { plaintext: sysPlaintext, systemEvent: sysEvent, replyTo: null });
+          const decMsg = {
+            ...localRecord,
+            plaintext: sysPlaintext,
+            systemEvent: sysEvent,
+            replyTo: null,
+            decryptionError: null,
+          };
+          const tasks = [vaultPutEncryptedMessage(actor, localRecord, 'local-encrypted')];
+          if (recipientEnvelopes.length > 0) {
+            tasks.push(fb.sendGroupEncryptedMessage(conv.id, actor, recipientEnvelopes, clientMsgId));
+          }
+          await Promise.all(tasks);
+          if (state.activeConvId === conv.id) {
+            mergeMessagesIntoState([decMsg]);
+          }
+          seenLastMsgIds.set(conv.id, clientMsgId);
+          state.previews[conv.id] = formatPreviewText(conv, decMsg);
+          return decMsg;
+        } catch (err) {
+          console.warn('Could not send group system event notice:', eventType, err);
+          return null;
+        }
+      }
+
       function commitInstantGroupUpdate(conv, nextSpec, options) {
         if (!conv || conv.type !== 'group' || !state.user) return;
         const opts = options || {};
@@ -5840,11 +5970,29 @@ Minimum version required to store current data is: `+i+`.
 
         const convId = conv.id;
         const memberUsernames = sortedMembers.map((m) => m.username);
+        const prevMemberMap = new Map(
+          (prevConvSnapshot.members || []).map((m) => [normalizeUsername(m.username), m]),
+        );
+        const prevAdminSet = new Set((prevConvSnapshot.admins || []).map(normalizeUsername));
+        const addedTargets = Array.from(dedupMembersMap.keys()).filter((u) => !prevMemberMap.has(u));
+        const removedTargets = Array.from(prevMemberMap.keys()).filter((u) => !dedupMembersMap.has(u));
+        const promotedTargets = nextAdmins.filter((u) => !prevAdminSet.has(u) && prevMemberMap.has(u));
+        const demotedTargets = Array.from(prevAdminSet).filter((u) => !nextAdminSet.has(u) && dedupMembersMap.has(u));
 
         groupUpdateQueue = groupUpdateQueue
           .catch(() => {})
           .then(async () => {
             try {
+              // Notify removed members (and existing members) BEFORE Firestore removes them from participants.
+              for (const removedUser of removedTargets) {
+                await sendGroupSystemEventNotice(
+                  conv,
+                  actorUsername,
+                  prevConvSnapshot.members,
+                  'member_removed',
+                  removedUser,
+                );
+              }
               const updated = await fb.updateGroupSettings(
                 convId,
                 actorUsername,
@@ -5870,12 +6018,41 @@ Minimum version required to store current data is: `+i+`.
                   });
                   flashGroupSavedNote(opts.savedText || 'Saved');
                 }
-                if (state.activeConvId === convId && state.user) {
-                  state.safetyNumber = await computeGroupSafetyNumber(
-                    updated.members.map((m) => m.keyFingerprint),
-                  );
-                  await renderActiveConversationFromVault(state.user.username, liveConv);
-                }
+              }
+              // Notify current group members (including newly added members) AFTER Firestore updates participants/admins.
+              for (const addedUser of addedTargets) {
+                await sendGroupSystemEventNotice(
+                  liveConv,
+                  actorUsername,
+                  updated.members,
+                  'member_added',
+                  addedUser,
+                );
+              }
+              for (const promotedUser of promotedTargets) {
+                await sendGroupSystemEventNotice(
+                  liveConv,
+                  actorUsername,
+                  updated.members,
+                  'admin_added',
+                  promotedUser,
+                );
+              }
+              for (const demotedUser of demotedTargets) {
+                await sendGroupSystemEventNotice(
+                  liveConv,
+                  actorUsername,
+                  updated.members,
+                  'admin_removed',
+                  demotedUser,
+                );
+              }
+              if (groupPendingOpsCount <= 1 && state.activeConvId === convId && state.user) {
+                state.safetyNumber = await computeGroupSafetyNumber(
+                  updated.members.map((m) => m.keyFingerprint),
+                );
+                await renderActiveConversationFromVault(state.user.username, liveConv);
+                scrollMessagesToBottom();
               }
             } catch (err) {
               // Rollback optimistic update on failure.
