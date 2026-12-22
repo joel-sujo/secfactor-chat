@@ -792,6 +792,17 @@
       .send-btn:hover:not(:disabled) { background: var(--accent-hover); }
       .send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
       .composer-err { max-width: 740px; margin: 0 auto 8px; font-size: 12px; color: var(--err); }
+      .dm-blocked-bar {
+        max-width: 740px; margin: 0 auto;
+        display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        flex-wrap: wrap; padding: 10px 14px; border-radius: 10px;
+        background: var(--canvas); border: 1px solid var(--line);
+        color: var(--ink-muted); font-size: 12.5px; line-height: 1.45;
+      }
+      .dm-blocked-bar-main {
+        display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex: 1;
+      }
+      .dm-blocked-bar-main span { word-break: break-word; }
 
       .drawer-backdrop {
         position: fixed; inset: 0; z-index: 40;
@@ -1549,8 +1560,13 @@ Minimum version required to store current data is: `+i+`.
         if (typeof plaintext !== 'string' || !plaintext.startsWith(SYS_EVENT_PREFIX)) return null;
         try {
           const parsed = JSON.parse(plaintext.slice(SYS_EVENT_PREFIX.length));
-          if (parsed && parsed.type === 'member_left' && typeof parsed.actor === 'string' && parsed.actor.trim()) {
-            return { type: 'member_left', actor: normalizeUsername(parsed.actor) };
+          if (
+            parsed &&
+            (parsed.type === 'member_left' || parsed.type === 'user_blocked' || parsed.type === 'user_unblocked') &&
+            typeof parsed.actor === 'string' &&
+            parsed.actor.trim()
+          ) {
+            return { type: parsed.type, actor: normalizeUsername(parsed.actor) };
           }
           if (
             parsed &&
@@ -1574,6 +1590,32 @@ Minimum version required to store current data is: `+i+`.
           return null;
         }
         return null;
+      }
+      function getDirectBlockedBy(conv) {
+        if (!conv || conv.type === 'group' || !Array.isArray(conv.blockedBy)) return [];
+        const seen = new Set();
+        for (const item of conv.blockedBy) {
+          const u = normalizeUsername(item);
+          if (u) seen.add(u);
+        }
+        return Array.from(seen).sort();
+      }
+      function getDirectBlockState(conv, rawUsername) {
+        if (!conv || conv.type === 'group') {
+          return { blocked: false, iBlocked: false, peerBlocked: false, bothBlocked: false, blockedBy: [] };
+        }
+        const me = normalizeUsername(rawUsername || (state.user && state.user.username));
+        const peer = conv.peer ? normalizeUsername(conv.peer.username) : '';
+        const blockedBy = getDirectBlockedBy(conv);
+        const iBlocked = Boolean(me && blockedBy.includes(me));
+        const peerBlocked = Boolean(peer && blockedBy.includes(peer));
+        return {
+          blocked: blockedBy.length > 0,
+          iBlocked,
+          peerBlocked,
+          bothBlocked: iBlocked && peerBlocked,
+          blockedBy,
+        };
       }
       function isReactionEvent(msg) {
         return Boolean(msg && msg.systemEvent && msg.systemEvent.type === 'reaction');
@@ -1626,11 +1668,19 @@ Minimum version required to store current data is: `+i+`.
         }
         return result;
       }
-      function formatSystemEventText(sysEvent) {
+      function formatSystemEventText(sysEvent, conv) {
         if (!sysEvent) return '';
+        const isMe = state.user && normalizeUsername(state.user.username) === sysEvent.actor;
         if (sysEvent.type === 'member_left') {
-          const isMe = state.user && normalizeUsername(state.user.username) === sysEvent.actor;
           return isMe ? 'You left the group' : `${formatHandle(sysEvent.actor)} left the group`;
+        }
+        if (sysEvent.type === 'user_blocked') {
+          const peerLabel = conv && conv.peer ? formatHandle(conv.peer.username) : 'this user';
+          return isMe ? `You blocked ${peerLabel}` : `${formatHandle(sysEvent.actor)} blocked you`;
+        }
+        if (sysEvent.type === 'user_unblocked') {
+          const peerLabel = conv && conv.peer ? formatHandle(conv.peer.username) : 'this user';
+          return isMe ? `You unblocked ${peerLabel}` : `${formatHandle(sysEvent.actor)} unblocked you`;
         }
         return '';
       }
@@ -1751,6 +1801,7 @@ Minimum version required to store current data is: `+i+`.
         refresh: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>',
         reply: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>',
         smile: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/></svg>',
+        ban: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>',
         expand: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>',
       };
 
@@ -2910,6 +2961,177 @@ Minimum version required to store current data is: `+i+`.
           }
         },
 
+        async blockDirectConversation(convId, actorUsername, peerUser) {
+          const database = await ensureDb();
+          const actor = normalizeUsername(actorUsername);
+          const convRef = doc(database, 'conversations', convId);
+          const path = `conversations/${convId}`;
+          const normalizeList = (arr) => {
+            const set = new Set();
+            for (const item of Array.isArray(arr) ? arr : []) {
+              const u = normalizeUsername(item);
+              if (u) set.add(u);
+            }
+            return Array.from(set).sort();
+          };
+          try {
+            const initialSnap = await getDoc(convRef);
+            if (!initialSnap.exists()) throw new Error('This private chat could not be found.');
+            const initialData = initialSnap.data();
+            if (initialData.type === 'group') {
+              throw new Error('Blocking only applies to private direct messages, not groups.');
+            }
+            const participants = normalizeList(initialData.participants);
+            if (!participants.includes(actor)) {
+              throw new Error('You are not a participant in this chat.');
+            }
+            const liveBlockedBy = normalizeList(initialData.blockedBy);
+            if (liveBlockedBy.includes(actor)) {
+              return { blocked: true, alreadyBlocked: true, blockedBy: liveBlockedBy, sysMsg: null };
+            }
+            let sysMsg = null;
+            if (peerUser && peerUser.encPublicKey && state.keyBundle && state.keyBundle.encPrivateKey) {
+              const clientMsgId = createClientMsgId();
+              const nowIso = new Date().toISOString();
+              const sysPlaintext = encodeSystemEvent('user_blocked', actor);
+              const sysEvent = { type: 'user_blocked', actor };
+              const encrypted = await encryptMessage({
+                plaintext: sysPlaintext,
+                myEncPrivateKey: state.keyBundle.encPrivateKey,
+                peerEncPublicKey: peerUser.encPublicKey,
+                conversationId: convId,
+                senderUsername: actor,
+                recipientUsername: peerUser.username,
+                clientMsgId,
+              });
+              const localRecord = {
+                id: clientMsgId,
+                conversationId: convId,
+                clientMsgId,
+                senderUsername: actor,
+                recipientUsername: peerUser.username,
+                ciphertext: encrypted.ciphertext,
+                iv: encrypted.iv,
+                algorithm: encrypted.algorithm,
+                createdAt: nowIso,
+                storageState: liveBlockedBy.length === 0 ? 'relay-pending' : 'local-encrypted',
+              };
+              const decCacheKey = makeDecryptCacheKey(localRecord, peerUser.encPublicKey);
+              setDecryptedCacheEntry(decCacheKey, { plaintext: sysPlaintext, systemEvent: sysEvent, replyTo: null });
+              sysMsg = { ...localRecord, plaintext: sysPlaintext, systemEvent: sysEvent, replyTo: null, decryptionError: null };
+              await vaultPutEncryptedMessage(actor, localRecord, localRecord.storageState);
+              // Send the E2EE block notice BEFORE setting blockedBy so Firestore rules still allow the relay write.
+              if (liveBlockedBy.length === 0) {
+                try {
+                  await fb.sendEncryptedMessage(convId, actor, peerUser.username, encrypted, clientMsgId);
+                } catch (relayErr) {
+                  console.warn('Could not relay block notice:', relayErr);
+                }
+              }
+            }
+            let nextBlockedBy = liveBlockedBy;
+            await runTransaction(database, async (tx) => {
+              const snap = await tx.get(convRef);
+              if (!snap.exists()) throw new Error('This private chat could not be found.');
+              const existing = snap.data();
+              if (existing.type === 'group') {
+                throw new Error('Blocking only applies to private direct messages, not groups.');
+              }
+              const txParticipants = normalizeList(existing.participants);
+              if (!txParticipants.includes(actor)) {
+                throw new Error('You are not a participant in this chat.');
+              }
+              const cur = normalizeList(existing.blockedBy).filter((u) => txParticipants.includes(u));
+              if (!cur.includes(actor)) cur.push(actor);
+              nextBlockedBy = cur.sort().slice(0, 2);
+              tx.update(convRef, { blockedBy: nextBlockedBy });
+            });
+            return { blocked: true, blockedBy: nextBlockedBy, sysMsg };
+          } catch (err) {
+            if (err && typeof err.message === 'string' && err.message.includes('private')) throw err;
+            handleFirestoreError(err, OperationType.UPDATE, path);
+          }
+        },
+
+        async unblockDirectConversation(convId, actorUsername, peerUser) {
+          const database = await ensureDb();
+          const actor = normalizeUsername(actorUsername);
+          const convRef = doc(database, 'conversations', convId);
+          const path = `conversations/${convId}`;
+          const normalizeList = (arr) => {
+            const set = new Set();
+            for (const item of Array.isArray(arr) ? arr : []) {
+              const u = normalizeUsername(item);
+              if (u) set.add(u);
+            }
+            return Array.from(set).sort();
+          };
+          try {
+            let nextBlockedBy = [];
+            let wasBlockedByActor = false;
+            await runTransaction(database, async (tx) => {
+              const snap = await tx.get(convRef);
+              if (!snap.exists()) throw new Error('This private chat could not be found.');
+              const existing = snap.data();
+              if (existing.type === 'group') {
+                throw new Error('Blocking only applies to private direct messages, not groups.');
+              }
+              const txParticipants = normalizeList(existing.participants);
+              if (!txParticipants.includes(actor)) {
+                throw new Error('You are not a participant in this chat.');
+              }
+              const cur = normalizeList(existing.blockedBy).filter((u) => txParticipants.includes(u));
+              wasBlockedByActor = cur.includes(actor);
+              nextBlockedBy = cur.filter((u) => u !== actor);
+              tx.update(convRef, { blockedBy: nextBlockedBy });
+            });
+            let sysMsg = null;
+            if (wasBlockedByActor && peerUser && peerUser.encPublicKey && state.keyBundle && state.keyBundle.encPrivateKey) {
+              const clientMsgId = createClientMsgId();
+              const nowIso = new Date().toISOString();
+              const sysPlaintext = encodeSystemEvent('user_unblocked', actor);
+              const sysEvent = { type: 'user_unblocked', actor };
+              const encrypted = await encryptMessage({
+                plaintext: sysPlaintext,
+                myEncPrivateKey: state.keyBundle.encPrivateKey,
+                peerEncPublicKey: peerUser.encPublicKey,
+                conversationId: convId,
+                senderUsername: actor,
+                recipientUsername: peerUser.username,
+                clientMsgId,
+              });
+              const localRecord = {
+                id: clientMsgId,
+                conversationId: convId,
+                clientMsgId,
+                senderUsername: actor,
+                recipientUsername: peerUser.username,
+                ciphertext: encrypted.ciphertext,
+                iv: encrypted.iv,
+                algorithm: encrypted.algorithm,
+                createdAt: nowIso,
+                storageState: nextBlockedBy.length === 0 ? 'relay-pending' : 'local-encrypted',
+              };
+              const decCacheKey = makeDecryptCacheKey(localRecord, peerUser.encPublicKey);
+              setDecryptedCacheEntry(decCacheKey, { plaintext: sysPlaintext, systemEvent: sysEvent, replyTo: null });
+              sysMsg = { ...localRecord, plaintext: sysPlaintext, systemEvent: sysEvent, replyTo: null, decryptionError: null };
+              await vaultPutEncryptedMessage(actor, localRecord, localRecord.storageState);
+              // Relay only once nobody is blocking the DM so Firestore rules permit the write.
+              if (nextBlockedBy.length === 0) {
+                try {
+                  await fb.sendEncryptedMessage(convId, actor, peerUser.username, encrypted, clientMsgId);
+                } catch (relayErr) {
+                  console.warn('Could not relay unblock notice:', relayErr);
+                }
+              }
+            }
+            return { unblocked: true, blockedBy: nextBlockedBy, sysMsg };
+          } catch (err) {
+            if (err && typeof err.message === 'string' && err.message.includes('private')) throw err;
+            handleFirestoreError(err, OperationType.UPDATE, path);
+          }
+        },
+
         async sendEncryptedMessage(convId, senderUsername, recipientUsername, encrypted, clientMsgId) {
           const database = await ensureDb();
           const msgPath = `conversations/${convId}/messages/${clientMsgId}`;
@@ -3721,6 +3943,10 @@ Minimum version required to store current data is: `+i+`.
         replyTo: null,
         reactionPickerMsgId: null,
         jumpNotice: '',
+        dmBlockConfirmOpen: false,
+        dmBlockConfirmConvId: null,
+        dmBlocking: false,
+        dmBlockError: '',
         groupSettingsOpen: false,
         groupSettingsConvId: null,
         groupSettingsTab: 'members',
@@ -4053,6 +4279,10 @@ Minimum version required to store current data is: `+i+`.
         state.replyTo = null;
         state.reactionPickerMsgId = null;
         state.jumpNotice = '';
+        state.dmBlockConfirmOpen = false;
+        state.dmBlockConfirmConvId = null;
+        state.dmBlocking = false;
+        state.dmBlockError = '';
         relayPendingByMsg = new Map();
         relayStatusLoadedConvId = '';
         inFlightMsgRecipients.clear();
@@ -4303,7 +4533,7 @@ Minimum version required to store current data is: `+i+`.
       }
 
       function formatPreviewText(conv, decMsg) {
-        if (decMsg.systemEvent) return formatSystemEventText(decMsg.systemEvent);
+        if (decMsg.systemEvent) return formatSystemEventText(decMsg.systemEvent, conv);
         const body = decMsg.decryptionError ? 'Could not decrypt message' : decMsg.plaintext;
         if (conv.type === 'group') {
           const prefix =
@@ -4483,6 +4713,9 @@ Minimum version required to store current data is: `+i+`.
                     peer,
                     members: [state.user, peer],
                     peersMap,
+                    blockedBy: Array.isArray(data.blockedBy)
+                      ? data.blockedBy.map(normalizeUsername).filter(Boolean)
+                      : [],
                     createdAt: tsToIso(data.createdAt),
                     lastMessageAt: tsToIso(data.lastMessageAt),
                     stampKey: rawStamp,
@@ -4527,6 +4760,10 @@ Minimum version required to store current data is: `+i+`.
                 state.replyTo = null;
                 state.reactionPickerMsgId = null;
                 state.jumpNotice = '';
+                state.dmBlockConfirmOpen = false;
+                state.dmBlockConfirmConvId = null;
+                state.dmBlocking = false;
+                state.dmBlockError = '';
               } else if (updatedActive.type === 'group') {
                 const keepOptimistic =
                   groupPendingOpsCount > 0 && state.groupSettingsConvId === updatedActive.id;
@@ -4711,6 +4948,10 @@ Minimum version required to store current data is: `+i+`.
         state.replyTo = null;
         state.reactionPickerMsgId = null;
         state.jumpNotice = '';
+        state.dmBlockConfirmOpen = false;
+        state.dmBlockConfirmConvId = null;
+        state.dmBlocking = false;
+        state.dmBlockError = '';
         relayPendingByMsg = new Map();
         relayStatusLoadedConvId = '';
 
@@ -4962,6 +5203,10 @@ Minimum version required to store current data is: `+i+`.
         state.replyTo = null;
         state.reactionPickerMsgId = null;
         state.jumpNotice = '';
+        state.dmBlockConfirmOpen = false;
+        state.dmBlockConfirmConvId = null;
+        state.dmBlocking = false;
+        state.dmBlockError = '';
         relayPendingByMsg = new Map();
         relayStatusLoadedConvId = '';
         inFlightMsgRecipients.clear();
@@ -5307,6 +5552,51 @@ Minimum version required to store current data is: `+i+`.
           const msg = formatGroupAdminError(err);
           state.groupLeaveError = msg;
           if (state.groupSettingsOpen) state.groupSettingsError = msg;
+          render();
+        }
+      }
+
+      async function toggleBlockDirectById(targetConvId, action) {
+        if (state.dmBlocking || !state.user || !targetConvId) return;
+        const conv = state.conversations.find((c) => c.id === targetConvId);
+        if (!conv || conv.type === 'group') return;
+        const actor = normalizeUsername(state.user.username);
+        state.dmBlocking = true;
+        state.dmBlockError = '';
+        state.sendError = '';
+        render();
+        try {
+          const result =
+            action === 'unblock'
+              ? await fb.unblockDirectConversation(targetConvId, actor, conv.peer)
+              : await fb.blockDirectConversation(targetConvId, actor, conv.peer);
+          if (Array.isArray(result.blockedBy)) {
+            conv.blockedBy = result.blockedBy;
+          }
+          if (action !== 'unblock' && state.activeConvId === targetConvId) {
+            state.replyTo = null;
+            state.reactionPickerMsgId = null;
+          }
+          if (result.sysMsg) {
+            if (state.activeConvId === targetConvId) {
+              mergeMessagesIntoState([result.sysMsg]);
+            }
+            seenLastMsgIds.set(targetConvId, result.sysMsg.clientMsgId || result.sysMsg.id);
+            state.previews[targetConvId] = formatPreviewText(conv, result.sysMsg);
+          }
+          state.dmBlockConfirmOpen = false;
+          state.dmBlockConfirmConvId = null;
+          state.dmBlocking = false;
+          state.dmBlockError = '';
+          render();
+          if (state.activeConvId === targetConvId) scrollMessagesToBottom();
+        } catch (err) {
+          state.dmBlocking = false;
+          state.dmBlockError =
+            err && typeof err.message === 'string' && err.message
+              ? err.message
+              : 'Could not update block status. Please try again.';
+          state.sendError = state.dmBlockError;
           render();
         }
       }
@@ -6882,12 +7172,15 @@ Minimum version required to store current data is: `+i+`.
           );
         } else {
           const isGroup = activeConv.type === 'group';
+          const dmBlock = !isGroup
+            ? getDirectBlockState(activeConv, state.user.username)
+            : { blocked: false, iBlocked: false, peerBlocked: false, bothBlocked: false, blockedBy: [] };
           const activeHasGoogle = convHasGoogleAccount(activeConv);
           const msgTone = activeHasGoogle ? 'tone-pink' : 'tone-green';
           const msgInner = h('div', { className: 'messages-inner' });
           if (state.loadingMessages) {
             msgInner.appendChild(h('div', { className: 'empty-mini' }, iconEl('spinner')));
-          } else if (state.messages.length === 0) {
+          } else if (state.messages.length === 0 && !dmBlock.blocked) {
             msgInner.appendChild(
               h(
                 'div',
@@ -6910,11 +7203,19 @@ Minimum version required to store current data is: `+i+`.
             let prevTimeMs = 0;
             const reactionsByMsg = computeMessageReactions(state.messages);
             const myUsernameNorm = normalizeUsername(state.user.username);
+            const peerUsernameNorm = !isGroup && activeConv.peer ? normalizeUsername(activeConv.peer.username) : '';
+            let activeBlockNoticeActors = new Set();
 
             const sendReactionForMessage = async (targetMsgId, clickedEmoji) => {
               if (!activeConv || !state.user || !state.keyBundle || !targetMsgId) return;
               if (!REACTION_EMOJIS.includes(clickedEmoji)) return;
               const targetConv = activeConv;
+              if (targetConv.type !== 'group' && getDirectBlockState(targetConv, state.user.username).blocked) {
+                state.reactionPickerMsgId = null;
+                state.sendError = 'This DM is blocked. Unblock to react to messages.';
+                render();
+                return;
+              }
               const senderName = state.user.username;
               const currentMap = reactionsByMsg.get(targetMsgId);
               const myCurrentEmoji = currentMap ? currentMap.get(myUsernameNorm) || '' : '';
@@ -7088,11 +7389,16 @@ Minimum version required to store current data is: `+i+`.
               if (msg.systemEvent) {
                 prevSender = '';
                 prevTimeMs = 0;
+                if (msg.systemEvent.type === 'user_blocked') {
+                  activeBlockNoticeActors.add(normalizeUsername(msg.systemEvent.actor));
+                } else if (msg.systemEvent.type === 'user_unblocked') {
+                  activeBlockNoticeActors.delete(normalizeUsername(msg.systemEvent.actor));
+                }
                 msgInner.appendChild(
                   h(
                     'div',
                     { className: 'msg-system-row', role: 'status' },
-                    h('span', { className: 'msg-system-bubble', text: formatSystemEventText(msg.systemEvent) }),
+                    h('span', { className: 'msg-system-bubble', text: formatSystemEventText(msg.systemEvent, activeConv) }),
                   ),
                 );
                 continue;
@@ -7109,7 +7415,7 @@ Minimum version required to store current data is: `+i+`.
               const senderRec = activeConv.peersMap && activeConv.peersMap[msg.senderUsername];
               const senderIsGoogle = isGoogleAccount(senderRec || msg.senderUsername);
               const msgDomId = msg.clientMsgId || msg.id;
-              const canInteract = !msg.decryptionError && !msg.systemEvent;
+              const canInteract = !msg.decryptionError && !msg.systemEvent && !dmBlock.blocked;
               const pickerOpen = state.reactionPickerMsgId === msgDomId;
 
               const msgReactionMap = reactionsByMsg.get(msgDomId) || null;
@@ -7373,12 +7679,44 @@ Minimum version required to store current data is: `+i+`.
                 ),
               );
             }
+
+            if (!isGroup && dmBlock.blocked) {
+              if (dmBlock.iBlocked && !activeBlockNoticeActors.has(myUsernameNorm)) {
+                msgInner.appendChild(
+                  h(
+                    'div',
+                    { className: 'msg-system-row', role: 'status' },
+                    h('span', {
+                      className: 'msg-system-bubble',
+                      text: formatSystemEventText({ type: 'user_blocked', actor: myUsernameNorm }, activeConv),
+                    }),
+                  ),
+                );
+              }
+              if (dmBlock.peerBlocked && peerUsernameNorm && !activeBlockNoticeActors.has(peerUsernameNorm)) {
+                msgInner.appendChild(
+                  h(
+                    'div',
+                    { className: 'msg-system-row', role: 'status' },
+                    h('span', {
+                      className: 'msg-system-bubble',
+                      text: formatSystemEventText({ type: 'user_blocked', actor: peerUsernameNorm }, activeConv),
+                    }),
+                  ),
+                );
+              }
+            }
           }
 
           const sendCurrent = async () => {
             if (!activeConv || !state.user || !state.keyBundle) return;
             const targetConv = activeConv;
             const senderName = state.user.username;
+            if (targetConv.type !== 'group' && getDirectBlockState(targetConv, senderName).blocked) {
+              state.sendError = 'This DM is blocked. Unblock to send messages.';
+              render();
+              return;
+            }
             const text = state.draft.trim();
             if (!text) return;
             if (text.length > MAX_MESSAGE_CHARS) {
@@ -7729,7 +8067,7 @@ Minimum version required to store current data is: `+i+`.
                             text: state.inspectCiphertext ? 'On' : 'Off',
                           }),
                         ),
-                        isGroup ? h('div', { className: 'chat-menu-sep', role: 'separator' }) : null,
+                        h('div', { className: 'chat-menu-sep', role: 'separator' }),
                         isGroup
                           ? h(
                               'button',
@@ -7749,7 +8087,36 @@ Minimum version required to store current data is: `+i+`.
                                 h('span', { text: 'Leave group' }),
                               ),
                             )
-                          : null,
+                          : h(
+                              'button',
+                              {
+                                type: 'button',
+                                role: 'menuitem',
+                                className: `chat-menu-item ${dmBlock.iBlocked ? '' : 'danger'}`,
+                                disabled: state.dmBlocking,
+                                onClick: () => {
+                                  state.chatMenuOpen = false;
+                                  if (dmBlock.iBlocked) {
+                                    toggleBlockDirectById(activeConv.id, 'unblock');
+                                  } else {
+                                    state.dmBlockConfirmOpen = true;
+                                    state.dmBlockConfirmConvId = activeConv.id;
+                                    state.dmBlockError = '';
+                                    render();
+                                  }
+                                },
+                              },
+                              h(
+                                'span',
+                                { className: 'chat-menu-item-main' },
+                                iconEl(dmBlock.iBlocked ? 'checkCircle' : 'ban'),
+                                h('span', {
+                                  text: dmBlock.iBlocked
+                                    ? `Unblock ${formatHandle(activeConv.peer.username)}`
+                                    : `Block ${formatHandle(activeConv.peer.username)}`,
+                                }),
+                              ),
+                            ),
                       )
                     : null,
                 ),
@@ -7760,68 +8127,101 @@ Minimum version required to store current data is: `+i+`.
                 { className: 'composer-bar' },
                 state.jumpNotice ? h('p', { className: 'composer-jump-notice', role: 'status', text: state.jumpNotice }) : null,
                 state.sendError ? h('p', { className: 'composer-err', role: 'alert', text: state.sendError }) : null,
-                state.replyTo
+                !isGroup && dmBlock.blocked
                   ? h(
                       'div',
-                      { className: `composer-reply-bar ${msgTone}`, role: 'region', 'aria-label': 'Replying to message' },
+                      { className: 'dm-blocked-bar', role: 'status' },
                       h(
                         'div',
-                        { className: 'composer-reply-content' },
-                        h('span', { className: 'composer-reply-label', text: `Replying to ${formatReplyAuthor(state.replyTo.sender)}` }),
-                        h('span', { className: 'composer-reply-snippet', text: state.replyTo.text || 'Message' }),
+                        { className: 'dm-blocked-bar-main' },
+                        iconEl('ban'),
+                        h('span', {
+                          text: dmBlock.bothBlocked
+                            ? `You and ${formatHandle(activeConv.peer.username)} blocked each other in this DM. Group chats are unaffected.`
+                            : dmBlock.iBlocked
+                              ? `You blocked ${formatHandle(activeConv.peer.username)} in this DM. Group chats are unaffected.`
+                              : `${formatHandle(activeConv.peer.username)} blocked you in this DM. You cannot send messages here.`,
+                        }),
                       ),
+                      dmBlock.iBlocked
+                        ? h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'btn btn-secondary',
+                              style: 'padding:6px 12px;font-size:12px;flex-shrink:0;',
+                              disabled: state.dmBlocking,
+                              onClick: () => toggleBlockDirectById(activeConv.id, 'unblock'),
+                            },
+                            state.dmBlocking ? iconEl('spinner') : null,
+                            h('span', { text: state.dmBlocking ? 'Unblocking...' : 'Unblock' }),
+                          )
+                        : null,
+                    )
+                  : state.replyTo
+                    ? h(
+                        'div',
+                        { className: `composer-reply-bar ${msgTone}`, role: 'region', 'aria-label': 'Replying to message' },
+                        h(
+                          'div',
+                          { className: 'composer-reply-content' },
+                          h('span', { className: 'composer-reply-label', text: `Replying to ${formatReplyAuthor(state.replyTo.sender)}` }),
+                          h('span', { className: 'composer-reply-snippet', text: state.replyTo.text || 'Message' }),
+                        ),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'composer-reply-close',
+                            'aria-label': 'Cancel reply',
+                            title: 'Cancel reply',
+                            onClick: () => {
+                              state.replyTo = null;
+                              render();
+                              const c = document.getElementById('composer-input');
+                              if (c) c.focus();
+                            },
+                          },
+                          iconEl('close'),
+                        ),
+                      )
+                    : null,
+                !isGroup && dmBlock.blocked
+                  ? null
+                  : h(
+                      'form',
+                      { className: 'composer-form', onSubmit: (e) => { e.preventDefault(); sendCurrent(); } },
+                      h('textarea', {
+                        id: 'composer-input',
+                        rows: String(Math.min(5, Math.max(1, (state.draft || '').split('\n').length))),
+                        className: 'composer-input',
+                        maxlength: String(MAX_MESSAGE_CHARS),
+                        placeholder: isGroup
+                          ? `Message ${activeConv.name}...`
+                          : `Message ${formatHandle(activeConv.peer.username)}...`,
+                        value: state.draft,
+                        onInput: (e) => {
+                          state.draft = e.target.value;
+                          e.target.rows = Math.min(5, Math.max(1, e.target.value.split('\n').length));
+                          const sendBtn = document.getElementById('composer-send-btn');
+                          if (sendBtn) sendBtn.disabled = !state.draft.trim();
+                        },
+                        onKeydown: (e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendCurrent(); }
+                        },
+                      }),
                       h(
                         'button',
                         {
-                          type: 'button',
-                          className: 'composer-reply-close',
-                          'aria-label': 'Cancel reply',
-                          title: 'Cancel reply',
-                          onClick: () => {
-                            state.replyTo = null;
-                            render();
-                            const c = document.getElementById('composer-input');
-                            if (c) c.focus();
-                          },
+                          id: 'composer-send-btn',
+                          type: 'submit',
+                          className: 'send-btn',
+                          'aria-label': 'Send encrypted message',
+                          disabled: !state.draft.trim(),
                         },
-                        iconEl('close'),
+                        iconEl('send'),
                       ),
-                    )
-                  : null,
-                h(
-                  'form',
-                  { className: 'composer-form', onSubmit: (e) => { e.preventDefault(); sendCurrent(); } },
-                  h('textarea', {
-                    id: 'composer-input',
-                    rows: String(Math.min(5, Math.max(1, (state.draft || '').split('\n').length))),
-                    className: 'composer-input',
-                    maxlength: String(MAX_MESSAGE_CHARS),
-                    placeholder: isGroup
-                      ? `Message ${activeConv.name}...`
-                      : `Message ${formatHandle(activeConv.peer.username)}...`,
-                    value: state.draft,
-                    onInput: (e) => {
-                      state.draft = e.target.value;
-                      e.target.rows = Math.min(5, Math.max(1, e.target.value.split('\n').length));
-                      const sendBtn = document.getElementById('composer-send-btn');
-                      if (sendBtn) sendBtn.disabled = !state.draft.trim();
-                    },
-                    onKeydown: (e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendCurrent(); }
-                    },
-                  }),
-                  h(
-                    'button',
-                    {
-                      id: 'composer-send-btn',
-                      type: 'submit',
-                      className: 'send-btn',
-                      'aria-label': 'Send encrypted message',
-                      disabled: !state.draft.trim(),
-                    },
-                    iconEl('send'),
-                  ),
-                ),
+                    ),
               ),
             ),
           );
@@ -10204,6 +10604,98 @@ Minimum version required to store current data is: `+i+`.
           );
         }
 
+        if (state.dmBlockConfirmOpen && state.dmBlockConfirmConvId) {
+          const targetConv = state.conversations.find((c) => c.id === state.dmBlockConfirmConvId);
+          if (targetConv && targetConv.type !== 'group' && targetConv.peer) {
+            const peerHandle = formatHandle(targetConv.peer.username);
+            shell.appendChild(
+              h(
+                'div',
+                {
+                  className: 'modal-backdrop',
+                  role: 'dialog',
+                  'aria-modal': 'true',
+                  'aria-label': `Block ${peerHandle}`,
+                  onClick: (e) => {
+                    if (e.target === e.currentTarget && !state.dmBlocking) {
+                      state.dmBlockConfirmOpen = false;
+                      state.dmBlockConfirmConvId = null;
+                      state.dmBlockError = '';
+                      render();
+                    }
+                  },
+                },
+                h(
+                  'div',
+                  { className: 'modal-card', style: 'max-width:420px;' },
+                  h(
+                    'div',
+                    { className: 'modal-header' },
+                    h('h2', { text: `Block ${peerHandle}?` }),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'icon-btn',
+                        'aria-label': 'Close',
+                        disabled: state.dmBlocking,
+                        onClick: () => {
+                          state.dmBlockConfirmOpen = false;
+                          state.dmBlockConfirmConvId = null;
+                          state.dmBlockError = '';
+                          render();
+                        },
+                      },
+                      iconEl('close'),
+                    ),
+                  ),
+                  h(
+                    'div',
+                    { className: 'modal-body', style: 'display:flex;flex-direction:column;gap:12px;' },
+                    h('p', {
+                      style: 'margin:0;font-size:13.5px;line-height:1.5;color:var(--ink-muted);',
+                      text: `Neither you nor ${peerHandle} will be able to send messages or reactions in this private DM until you unblock them. Both of you will see a subtle notice inside the chat. Group chats are not affected.`,
+                    }),
+                    state.dmBlockError
+                      ? h('p', { className: 'composer-err', style: 'margin:0;', role: 'alert', text: state.dmBlockError })
+                      : null,
+                    h(
+                      'div',
+                      { style: 'display:flex;justify-content:flex-end;gap:8px;margin-top:4px;' },
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'btn btn-secondary',
+                          disabled: state.dmBlocking,
+                          onClick: () => {
+                            state.dmBlockConfirmOpen = false;
+                            state.dmBlockConfirmConvId = null;
+                            state.dmBlockError = '';
+                            render();
+                          },
+                        },
+                        h('span', { text: 'Cancel' }),
+                      ),
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'btn btn-danger-solid',
+                          disabled: state.dmBlocking,
+                          onClick: () => toggleBlockDirectById(targetConv.id, 'block'),
+                        },
+                        state.dmBlocking ? iconEl('spinner') : iconEl('ban'),
+                        h('span', { text: state.dmBlocking ? 'Blocking...' : 'Block user' }),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+        }
+
         return shell;
       }
 
@@ -10519,6 +11011,13 @@ Minimum version required to store current data is: `+i+`.
           if (state.chatMenuOpen) {
             state.chatMenuOpen = false;
             render();
+          } else if (state.dmBlockConfirmOpen) {
+            if (!state.dmBlocking) {
+              state.dmBlockConfirmOpen = false;
+              state.dmBlockConfirmConvId = null;
+              state.dmBlockError = '';
+              render();
+            }
           } else if (state.msgDetailsId) {
             state.msgDetailsId = null;
             state.msgDetailsError = '';

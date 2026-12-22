@@ -121,6 +121,10 @@
           "type": "array",
           "description": "Bounded sorted array of lowercase usernames (2 for 1:1, 1 to 30 for groups after leaves; 2 to 30 on creation)."
         },
+        "blockedBy": {
+          "type": "array",
+          "description": "Optional array of 0 to 2 usernames who have blocked a 1:1 direct conversation. Never present on group conversations; blocks apply strictly to private DMs."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

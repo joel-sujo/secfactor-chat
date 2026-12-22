@@ -108,9 +108,24 @@ service cloud.firestore {
         && (!('keyUpdatedAt' in existing()) || request.time >= existing().keyUpdatedAt + duration.value(10, 'm'));
     }
 
+    function isValidDirectBlockedBy(b, participants) {
+      return b is list
+        && b.size() >= 0
+        && b.size() <= 2
+        && (b.size() == 0 || (isValidUsername(b[0]) && b[0] in participants))
+        && (b.size() < 2 || (isValidUsername(b[1]) && b[1] in participants && b[0] != b[1]));
+    }
+
+    function isDirectConvBlocked(convId, convData) {
+      return isValidDirectConvId(convId)
+        && ('blockedBy' in convData)
+        && convData.blockedBy is list
+        && convData.blockedBy.size() > 0;
+    }
+
     function isValidDirectConversation(convId, data) {
       return data.keys().hasAll(['id', 'participants', 'createdAt', 'lastMessageAt'])
-        && data.keys().hasOnly(['id', 'participants', 'createdAt', 'lastMessageAt'])
+        && data.keys().hasOnly(['id', 'participants', 'blockedBy', 'createdAt', 'lastMessageAt'])
         && isValidDirectConvId(convId)
         && data.id == convId
         && data.participants is list
@@ -119,6 +134,7 @@ service cloud.firestore {
         && isValidUsername(data.participants[1])
         && data.participants[0] < data.participants[1]
         && data.id == data.participants[0] + '__' + data.participants[1]
+        && (!('blockedBy' in data) || isValidDirectBlockedBy(data.blockedBy, data.participants))
         && data.createdAt is timestamp
         && data.lastMessageAt is timestamp;
     }
@@ -283,6 +299,7 @@ service cloud.firestore {
       allow list: if request.query.limit <= 50;
       allow create: if (
           (isValidDirectConversation(convId, incoming())
+            && (!('blockedBy' in incoming()) || incoming().blockedBy.size() == 0)
             && exists(/databases/$(database)/documents/users/$(incoming().participants[0]))
             && exists(/databases/$(database)/documents/users/$(incoming().participants[1])))
           || (isValidGroupConversation(convId, incoming())
@@ -301,6 +318,15 @@ service cloud.firestore {
           && incoming().participants == existing().participants
           && incoming().createdAt == existing().createdAt
           && incoming().lastMessageAt == request.time
+          && !isDirectConvBlocked(convId, existing())
+        ) || (
+          isValidDirectConvId(convId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['blockedBy'])
+          && isValidDirectConversation(convId, incoming())
+          && incoming().id == existing().id
+          && incoming().participants == existing().participants
+          && incoming().createdAt == existing().createdAt
+          && incoming().lastMessageAt == existing().lastMessageAt
         ) || (
           existing().type == 'group'
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'participants', 'admins'])
@@ -317,7 +343,8 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/conversations/$(convId))
           && incoming().senderUsername in get(/databases/$(database)/documents/conversations/$(convId)).data.participants
-          && incoming().recipientUsername in get(/databases/$(database)/documents/conversations/$(convId)).data.participants;
+          && incoming().recipientUsername in get(/databases/$(database)/documents/conversations/$(convId)).data.participants
+          && !isDirectConvBlocked(convId, get(/databases/$(database)/documents/conversations/$(convId)).data);
         allow update: if false;
         allow delete: if isValidConvId(convId) && isValidId(msgId);
       }
