@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Base64
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup
@@ -45,6 +46,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -59,6 +62,9 @@ class MainActivity : AppCompatActivity() {
 
     private var isAwaitingExternalActivity = false
     private var backgroundedAtElapsedMs: Long = 0L
+    private val appPinPrefs by lazy {
+        getSharedPreferences("secfactor_app_pin", Context.MODE_PRIVATE)
+    }
 
     companion object {
         private const val VIRTUAL_HOST = "localhost"
@@ -296,12 +302,13 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         val leftAt = backgroundedAtElapsedMs
         backgroundedAtElapsedMs = 0L
-        if (leftAt > 0L && (SystemClock.elapsedRealtime() - leftAt) >= BACKGROUND_LOCK_GRACE_MS) {
+        if (leftAt > 0L) {
+            val elapsedMs = (SystemClock.elapsedRealtime() - leftAt).coerceAtLeast(0L)
             val reason = JSONObject.quote(
-                "App returned from background — unlock with your key or Google account to continue."
+                "App became inactive — unlock to continue."
             )
             webView?.evaluateJavascript(
-                "if (typeof window.__lockForAndroidLifecycle === 'function') window.__lockForAndroidLifecycle($reason);",
+                "if (typeof window.__onAndroidForeground === 'function') { window.__onAndroidForeground($elapsedMs, $reason); } else if ($elapsedMs >= $BACKGROUND_LOCK_GRACE_MS && typeof window.__lockForAndroidLifecycle === 'function') { window.__lockForAndroidLifecycle($reason); }",
                 null
             )
         }
@@ -352,7 +359,68 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun normalizePinUser(username: String): String {
+        return username.trim().lowercase()
+    }
+
+    private fun hashPinWithSalt(salt: ByteArray, pin: String): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update(salt)
+        digest.update(pin.toByteArray(StandardCharsets.UTF_8))
+        return digest.digest()
+    }
+
     inner class AndroidBridge {
+
+        @JavascriptInterface
+        fun hasAppPin(username: String): Boolean {
+            val key = normalizePinUser(username)
+            if (key.isEmpty()) return false
+            return appPinPrefs.contains("pin_$key")
+        }
+
+        @JavascriptInterface
+        fun setAppPin(username: String, pin: String): Boolean {
+            val key = normalizePinUser(username)
+            if (key.isEmpty() || pin.length != 6 || !pin.all { it.isDigit() }) return false
+            return try {
+                val salt = ByteArray(16)
+                SecureRandom().nextBytes(salt)
+                val hash = hashPinWithSalt(salt, pin)
+                val encoded = "${Base64.encodeToString(salt, Base64.NO_WRAP)}:${Base64.encodeToString(hash, Base64.NO_WRAP)}"
+                appPinPrefs.edit().putString("pin_$key", encoded).commit()
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun verifyAppPin(username: String, pin: String): Boolean {
+            val key = normalizePinUser(username)
+            if (key.isEmpty() || pin.length != 6 || !pin.all { it.isDigit() }) return false
+            val stored = appPinPrefs.getString("pin_$key", null) ?: return false
+            val parts = stored.split(":")
+            if (parts.size != 2) return false
+            return try {
+                val salt = Base64.decode(parts[0], Base64.NO_WRAP)
+                val expectedHash = Base64.decode(parts[1], Base64.NO_WRAP)
+                val actualHash = hashPinWithSalt(salt, pin)
+                MessageDigest.isEqual(expectedHash, actualHash)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun clearAppPin(username: String): Boolean {
+            val key = normalizePinUser(username)
+            if (key.isEmpty()) return false
+            return try {
+                appPinPrefs.edit().remove("pin_$key").commit()
+            } catch (_: Exception) {
+                false
+            }
+        }
 
         @JavascriptInterface
         fun copyText(text: String): Boolean {

@@ -2332,6 +2332,54 @@ Minimum version required to store current data is: `+i+`.
         }
       };
 
+      function isAndroidApp() {
+        return typeof window !== 'undefined' && Boolean(window.AndroidBridge);
+      }
+
+      function androidHasPin(username) {
+        if (!isAndroidApp() || !username || typeof window.AndroidBridge.hasAppPin !== 'function') {
+          return false;
+        }
+        try {
+          return Boolean(window.AndroidBridge.hasAppPin(String(username)));
+        } catch {
+          return false;
+        }
+      }
+
+      function androidSetPin(username, pin) {
+        if (!isAndroidApp() || !username || typeof window.AndroidBridge.setAppPin !== 'function') {
+          return false;
+        }
+        try {
+          return Boolean(window.AndroidBridge.setAppPin(String(username), String(pin)));
+        } catch {
+          return false;
+        }
+      }
+
+      function androidVerifyPin(username, pin) {
+        if (!isAndroidApp() || !username || typeof window.AndroidBridge.verifyAppPin !== 'function') {
+          return false;
+        }
+        try {
+          return Boolean(window.AndroidBridge.verifyAppPin(String(username), String(pin)));
+        } catch {
+          return false;
+        }
+      }
+
+      function androidClearPin(username) {
+        if (!isAndroidApp() || !username || typeof window.AndroidBridge.clearAppPin !== 'function') {
+          return false;
+        }
+        try {
+          return Boolean(window.AndroidBridge.clearAppPin(String(username)));
+        } catch {
+          return false;
+        }
+      }
+
       async function copyTextSafe(text) {
         if (
           typeof window !== 'undefined' &&
@@ -4120,6 +4168,12 @@ Minimum version required to store current data is: `+i+`.
         unlockFileName: '',
         unlockError: '',
         unlocking: false,
+        pinLocked: false,
+        pinLockReason: '',
+        pinUnlockInput: '',
+        pinUnlockError: '',
+        pinUnlocking: false,
+        pinUnlockAttempts: 0,
         conversations: [],
         previews: {},
         unreadCounts: {},
@@ -4159,6 +4213,13 @@ Minimum version required to store current data is: `+i+`.
         settingsCopiedKey: false,
         settingsGenerating: false,
         settingsSaving: false,
+        settingsAndroidPinEnabled: false,
+        settingsPinMode: null,
+        settingsPinCurrent: '',
+        settingsPinNew: '',
+        settingsPinConfirm: '',
+        settingsPinError: '',
+        settingsPinSuccess: '',
         settingsLocalClearConfirming: false,
         settingsClearingLocal: false,
         settingsLocalClearDone: false,
@@ -4202,6 +4263,11 @@ Minimum version required to store current data is: `+i+`.
 
       const BASE_TITLE = 'secfactor-chat — End-to-End Encrypted Messaging';
       let activeClientId = '';
+      let androidPinParkedUser = null;
+      let androidPinParkedBundle = null;
+      let androidPinParkedClientId = '';
+      let androidPinParkedActiveConvId = null;
+      let pendingResumeConvId = null;
       let sessionEpoch = 0;
       let pendingSignOutPromise = null;
       const recentlyReleasedClients = new Set();
@@ -4349,6 +4415,12 @@ Minimum version required to store current data is: `+i+`.
         state.settingsClearingLocal = false;
         state.settingsLocalClearDone = false;
         state.settingsLocalClearError = '';
+        state.settingsPinMode = null;
+        state.settingsPinCurrent = '';
+        state.settingsPinNew = '';
+        state.settingsPinConfirm = '';
+        state.settingsPinError = '';
+        state.settingsPinSuccess = '';
         render();
       }
 
@@ -4410,6 +4482,13 @@ Minimum version required to store current data is: `+i+`.
         state.settingsDownloaded = false;
         state.settingsConfirmedSaved = false;
         state.settingsCopiedKey = false;
+        state.settingsAndroidPinEnabled = androidHasPin(state.user.username);
+        state.settingsPinMode = null;
+        state.settingsPinCurrent = '';
+        state.settingsPinNew = '';
+        state.settingsPinConfirm = '';
+        state.settingsPinError = '';
+        state.settingsPinSuccess = '';
         state.settingsLocalClearConfirming = false;
         state.settingsClearingLocal = false;
         state.settingsLocalClearDone = false;
@@ -4503,29 +4582,87 @@ Minimum version required to store current data is: `+i+`.
         }
       }
 
-      function lockInactiveSession(reason) {
-        if (!state.user || state.locked) return;
-        sessionEpoch++;
-        const lockedUser = state.user;
-        convSnapSeq++;
-        msgSnapSeq++;
-        stopSessionMonitor();
-        if (unsubMessages) { unsubMessages(); unsubMessages = null; }
-        if (unsubConversations) { unsubConversations(); unsubConversations = null; }
-        clearTimeout(toastTimer);
-        const lockReason = reason || 'Session inactive — no server ping received. All data remains encrypted on this device.';
-        // Keep activeClientId & IndexedDB encrypted data & cookies intact; do NOT delete /sessions/{username}
-        // so the 5-second lockout applies from the last confirmed server ping.
-        saveLockMarker(lockedUser, activeClientId, lockReason);
-        lastPingFailedAt = 0;
+      function clearParkedPinSessionToFullLock(reason) {
+        const parkedUser = androidPinParkedUser;
+        const parkedClientId = androidPinParkedClientId || activeClientId;
+        androidPinParkedUser = null;
+        androidPinParkedBundle = null;
+        androidPinParkedClientId = '';
+        androidPinParkedActiveConvId = null;
+        pendingResumeConvId = null;
+        state.pinLocked = false;
+        state.pinLockReason = '';
+        state.pinUnlockInput = '';
+        state.pinUnlockError = '';
+        state.pinUnlocking = false;
+        state.pinUnlockAttempts = 0;
+        if (!parkedUser) return;
+        const lockReason = reason || 'Unlock with your private key or Google account to continue.';
+        saveLockMarker(parkedUser, parkedClientId, lockReason);
         state.locked = true;
-        state.lockedUser = lockedUser;
+        state.lockedUser = parkedUser;
         state.lockReason = lockReason;
         state.unlockKey = '';
         state.unlockMode = 'file';
         state.unlockFileName = '';
         state.unlockError = '';
         state.unlocking = false;
+        syncDocumentTitle();
+        render();
+      }
+
+      function lockInactiveSession(reason, options) {
+        const opts = options || {};
+        if (!state.user || state.locked || state.pinLocked) return;
+        sessionEpoch++;
+        const lockedUser = state.user;
+        const useAndroidPin =
+          !opts.forceFullLock &&
+          isAndroidApp() &&
+          lockedUser &&
+          androidHasPin(lockedUser.username);
+        convSnapSeq++;
+        msgSnapSeq++;
+        stopSessionMonitor();
+        if (unsubMessages) { unsubMessages(); unsubMessages = null; }
+        if (unsubConversations) { unsubConversations(); unsubConversations = null; }
+        clearTimeout(toastTimer);
+        const lockReason = useAndroidPin
+          ? (reason || 'App inactive — enter your 6-digit PIN to continue.')
+          : (reason || 'Session inactive — no server ping received. All data remains encrypted on this device.');
+        // Keep activeClientId & IndexedDB encrypted data & cookies intact; do NOT delete /sessions/{username}
+        // so the 5-second lockout applies from the last confirmed server ping.
+        saveLockMarker(lockedUser, activeClientId, lockReason);
+        lastPingFailedAt = 0;
+        if (useAndroidPin) {
+          androidPinParkedUser = lockedUser;
+          androidPinParkedBundle = state.keyBundle;
+          androidPinParkedClientId = activeClientId;
+          androidPinParkedActiveConvId = state.activeConvId || null;
+          state.pinLocked = true;
+          state.pinLockReason = lockReason;
+          state.pinUnlockInput = '';
+          state.pinUnlockError = '';
+          state.pinUnlocking = false;
+          state.pinUnlockAttempts = 0;
+          state.locked = false;
+          state.lockedUser = null;
+        } else {
+          androidPinParkedUser = null;
+          androidPinParkedBundle = null;
+          androidPinParkedClientId = '';
+          androidPinParkedActiveConvId = null;
+          pendingResumeConvId = null;
+          state.pinLocked = false;
+          state.locked = true;
+          state.lockedUser = lockedUser;
+          state.lockReason = lockReason;
+          state.unlockKey = '';
+          state.unlockMode = 'file';
+          state.unlockFileName = '';
+          state.unlockError = '';
+          state.unlocking = false;
+        }
         state.user = null;
         state.keyBundle = null;
         state.messages = [];
@@ -5027,6 +5164,14 @@ Minimum version required to store current data is: `+i+`.
             state.conversations = list;
             state.loadingConversations = false;
 
+            if (pendingResumeConvId) {
+              const targetResumeId = pendingResumeConvId;
+              pendingResumeConvId = null;
+              if (list.some((c) => c.id === targetResumeId) && state.activeConvId !== targetResumeId) {
+                openConversationById(targetResumeId);
+              }
+            }
+
             if (state.activeConvId) {
               const updatedActive = list.find((c) => c.id === state.activeConvId);
               if (!updatedActive) {
@@ -5440,10 +5585,15 @@ Minimum version required to store current data is: `+i+`.
           ? state.user.username
           : state.lockedUser
             ? state.lockedUser.username
-            : '';
-        const prevClient = activeClientId;
+            : androidPinParkedUser
+              ? androidPinParkedUser.username
+              : '';
+        const prevClient = activeClientId || androidPinParkedClientId;
         if (prevUser && prevClient) {
           recentlyReleasedClients.add(`${normalizeUsername(prevUser)}:${prevClient}`);
+        }
+        if (prevUser) {
+          androidClearPin(prevUser);
         }
         convSnapSeq++;
         msgSnapSeq++;
@@ -5451,6 +5601,11 @@ Minimum version required to store current data is: `+i+`.
         if (unsubMessages) { unsubMessages(); unsubMessages = null; }
         if (unsubConversations) { unsubConversations(); unsubConversations = null; }
         activeClientId = '';
+        androidPinParkedUser = null;
+        androidPinParkedBundle = null;
+        androidPinParkedClientId = '';
+        androidPinParkedActiveConvId = null;
+        pendingResumeConvId = null;
         lastPingSuccessAt = 0;
         lastPingFailedAt = 0;
         clearLockMarker();
@@ -5464,6 +5619,19 @@ Minimum version required to store current data is: `+i+`.
         state.unlockFileName = '';
         state.unlockError = '';
         state.unlocking = false;
+        state.pinLocked = false;
+        state.pinLockReason = '';
+        state.pinUnlockInput = '';
+        state.pinUnlockError = '';
+        state.pinUnlocking = false;
+        state.pinUnlockAttempts = 0;
+        state.settingsAndroidPinEnabled = false;
+        state.settingsPinMode = null;
+        state.settingsPinCurrent = '';
+        state.settingsPinNew = '';
+        state.settingsPinConfirm = '';
+        state.settingsPinError = '';
+        state.settingsPinSuccess = '';
         state.conversations = [];
         state.previews = {};
         state.unreadCounts = {};
@@ -7672,7 +7840,12 @@ Minimum version required to store current data is: `+i+`.
                   className: 'icon-btn',
                   title: 'Lock session',
                   'aria-label': 'Lock session',
-                  onClick: () => lockInactiveSession('Session locked. Unlock with your key or Google account to continue.'),
+                  onClick: () =>
+                    lockInactiveSession(
+                      isAndroidApp() && state.user && androidHasPin(state.user.username)
+                        ? 'Session locked.'
+                        : 'Session locked. Unlock with your key or Google account to continue.',
+                    ),
                 },
                 iconEl('lock'),
               ),
@@ -9921,6 +10094,267 @@ Minimum version required to store current data is: `+i+`.
                       ? h('div', { className: 'alert alert-err', role: 'alert', style: 'margin-top:10px;' }, iconEl('alert'), h('span', { text: state.settingsTfaError }))
                       : null,
                   ),
+                  isAndroidApp()
+                    ? h(
+                        'div',
+                        { className: 'settings-section' },
+                        h(
+                          'div',
+                          { className: 'tfa-head-row' },
+                          h('p', { className: 'tfa-title', text: 'App lock PIN' }),
+                          h('span', {
+                            className: `tfa-status ${state.settingsAndroidPinEnabled ? 'on' : ''}`,
+                            text: state.settingsAndroidPinEnabled ? 'Enabled' : 'Off',
+                          }),
+                        ),
+                        h('p', {
+                          className: 'card-desc',
+                          style: 'font-size:12px;margin-top:4px;',
+                          text: 'Unlock with a 6-digit PIN every time the Android app becomes inactive instead of re-authenticating with your private key or Google account.',
+                        }),
+                        !state.settingsPinMode
+                          ? state.settingsAndroidPinEnabled
+                            ? h(
+                                'div',
+                                { className: 'tfa-actions', style: 'margin-top:12px;' },
+                                h(
+                                  'button',
+                                  {
+                                    type: 'button',
+                                    className: 'btn btn-outline',
+                                    onClick: () => {
+                                      state.settingsPinMode = 'change';
+                                      state.settingsPinCurrent = '';
+                                      state.settingsPinNew = '';
+                                      state.settingsPinConfirm = '';
+                                      state.settingsPinError = '';
+                                      state.settingsPinSuccess = '';
+                                      render();
+                                      syncSettingsTimer();
+                                    },
+                                  },
+                                  h('span', { text: 'Change PIN' }),
+                                ),
+                                h(
+                                  'button',
+                                  {
+                                    type: 'button',
+                                    className: 'btn btn-danger-ghost',
+                                    style: 'width:auto;',
+                                    onClick: () => {
+                                      state.settingsPinMode = 'remove';
+                                      state.settingsPinCurrent = '';
+                                      state.settingsPinNew = '';
+                                      state.settingsPinConfirm = '';
+                                      state.settingsPinError = '';
+                                      state.settingsPinSuccess = '';
+                                      render();
+                                      syncSettingsTimer();
+                                    },
+                                  },
+                                  h('span', { text: 'Remove PIN' }),
+                                ),
+                              )
+                            : h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  className: 'btn btn-outline',
+                                  style: 'width:100%;margin-top:12px;',
+                                  onClick: () => {
+                                    state.settingsPinMode = 'set';
+                                    state.settingsPinCurrent = '';
+                                    state.settingsPinNew = '';
+                                    state.settingsPinConfirm = '';
+                                    state.settingsPinError = '';
+                                    state.settingsPinSuccess = '';
+                                    render();
+                                    syncSettingsTimer();
+                                  },
+                                },
+                                iconEl('lock'),
+                                h('span', { text: 'Set 6-digit PIN' }),
+                              )
+                          : h(
+                              'form',
+                              {
+                                className: 'tfa-setup-box',
+                                onSubmit: (e) => {
+                                  e.preventDefault();
+                                  state.settingsPinError = '';
+                                  state.settingsPinSuccess = '';
+                                  if (state.settingsPinMode === 'change' || state.settingsPinMode === 'remove') {
+                                    if (!/^\d{6}$/.test(state.settingsPinCurrent)) {
+                                      state.settingsPinError = 'Enter your current 6-digit PIN.';
+                                      render();
+                                      syncSettingsTimer();
+                                      return;
+                                    }
+                                    if (!androidVerifyPin(state.user.username, state.settingsPinCurrent)) {
+                                      state.settingsPinError = 'Current PIN is incorrect.';
+                                      render();
+                                      syncSettingsTimer();
+                                      return;
+                                    }
+                                  }
+                                  if (state.settingsPinMode === 'remove') {
+                                    if (!androidClearPin(state.user.username)) {
+                                      state.settingsPinError = 'Could not remove Android app PIN.';
+                                      render();
+                                      syncSettingsTimer();
+                                      return;
+                                    }
+                                    state.settingsAndroidPinEnabled = false;
+                                    state.settingsPinMode = null;
+                                    state.settingsPinCurrent = '';
+                                    state.settingsPinSuccess = 'App lock PIN removed.';
+                                    render();
+                                    syncSettingsTimer();
+                                    return;
+                                  }
+                                  if (!/^\d{6}$/.test(state.settingsPinNew)) {
+                                    state.settingsPinError = 'New PIN must be exactly 6 digits.';
+                                    render();
+                                    syncSettingsTimer();
+                                    return;
+                                  }
+                                  if (state.settingsPinNew !== state.settingsPinConfirm) {
+                                    state.settingsPinError = 'PIN confirmation does not match.';
+                                    render();
+                                    syncSettingsTimer();
+                                    return;
+                                  }
+                                  if (!androidSetPin(state.user.username, state.settingsPinNew)) {
+                                    state.settingsPinError = 'Could not save PIN on this Android device.';
+                                    render();
+                                    syncSettingsTimer();
+                                    return;
+                                  }
+                                  state.settingsAndroidPinEnabled = true;
+                                  state.settingsPinMode = null;
+                                  state.settingsPinCurrent = '';
+                                  state.settingsPinNew = '';
+                                  state.settingsPinConfirm = '';
+                                  state.settingsPinSuccess = '6-digit Android app lock PIN saved.';
+                                  render();
+                                  syncSettingsTimer();
+                                },
+                              },
+                              state.settingsPinMode === 'change' || state.settingsPinMode === 'remove'
+                                ? h(
+                                    'div',
+                                    { style: 'display:flex;flex-direction:column;gap:6px;' },
+                                    h('label', { className: 'tfa-step-label', for: 'settings-pin-current', text: 'Current 6-digit PIN' }),
+                                    h('input', {
+                                      id: 'settings-pin-current',
+                                      type: 'password',
+                                      inputmode: 'numeric',
+                                      pattern: '[0-9]*',
+                                      maxlength: '6',
+                                      className: 'input mono tabular tfa-code-input',
+                                      placeholder: '••••••',
+                                      value: state.settingsPinCurrent,
+                                      onInput: (e) => {
+                                        const c = e.target.value.replace(/\D/g, '').slice(0, 6);
+                                        if (e.target.value !== c) e.target.value = c;
+                                        state.settingsPinCurrent = c;
+                                        state.settingsPinError = '';
+                                      },
+                                    }),
+                                  )
+                                : null,
+                              state.settingsPinMode === 'set' || state.settingsPinMode === 'change'
+                                ? h(
+                                    'div',
+                                    { style: 'display:flex;flex-direction:column;gap:6px;' },
+                                    h('label', { className: 'tfa-step-label', for: 'settings-pin-new', text: state.settingsPinMode === 'change' ? 'New 6-digit PIN' : 'Enter 6-digit PIN' }),
+                                    h('input', {
+                                      id: 'settings-pin-new',
+                                      type: 'password',
+                                      inputmode: 'numeric',
+                                      pattern: '[0-9]*',
+                                      maxlength: '6',
+                                      className: 'input mono tabular tfa-code-input',
+                                      placeholder: '••••••',
+                                      value: state.settingsPinNew,
+                                      onInput: (e) => {
+                                        const c = e.target.value.replace(/\D/g, '').slice(0, 6);
+                                        if (e.target.value !== c) e.target.value = c;
+                                        state.settingsPinNew = c;
+                                        state.settingsPinError = '';
+                                      },
+                                    }),
+                                  )
+                                : null,
+                              state.settingsPinMode === 'set' || state.settingsPinMode === 'change'
+                                ? h(
+                                    'div',
+                                    { style: 'display:flex;flex-direction:column;gap:6px;' },
+                                    h('label', { className: 'tfa-step-label', for: 'settings-pin-confirm', text: 'Confirm 6-digit PIN' }),
+                                    h('input', {
+                                      id: 'settings-pin-confirm',
+                                      type: 'password',
+                                      inputmode: 'numeric',
+                                      pattern: '[0-9]*',
+                                      maxlength: '6',
+                                      className: 'input mono tabular tfa-code-input',
+                                      placeholder: '••••••',
+                                      value: state.settingsPinConfirm,
+                                      onInput: (e) => {
+                                        const c = e.target.value.replace(/\D/g, '').slice(0, 6);
+                                        if (e.target.value !== c) e.target.value = c;
+                                        state.settingsPinConfirm = c;
+                                        state.settingsPinError = '';
+                                      },
+                                    }),
+                                  )
+                                : null,
+                              state.settingsPinError
+                                ? h('div', { className: 'alert alert-err', role: 'alert', style: 'margin-top:0;' }, iconEl('alert'), h('span', { text: state.settingsPinError }))
+                                : null,
+                              h(
+                                'div',
+                                { className: 'tfa-actions' },
+                                h(
+                                  'button',
+                                  {
+                                    type: 'button',
+                                    className: 'btn btn-outline',
+                                    onClick: () => {
+                                      state.settingsPinMode = null;
+                                      state.settingsPinCurrent = '';
+                                      state.settingsPinNew = '';
+                                      state.settingsPinConfirm = '';
+                                      state.settingsPinError = '';
+                                      render();
+                                      syncSettingsTimer();
+                                    },
+                                  },
+                                  h('span', { text: 'Cancel' }),
+                                ),
+                                h(
+                                  'button',
+                                  {
+                                    type: 'submit',
+                                    className: state.settingsPinMode === 'remove' ? 'btn-danger-solid' : 'btn btn-primary',
+                                    style: state.settingsPinMode === 'remove' ? 'width:auto;flex:1;' : '',
+                                  },
+                                  iconEl(state.settingsPinMode === 'remove' ? 'trash' : 'lock'),
+                                  h('span', {
+                                    text: state.settingsPinMode === 'remove'
+                                      ? 'Confirm remove'
+                                      : state.settingsPinMode === 'change'
+                                        ? 'Update PIN'
+                                        : 'Save PIN',
+                                  }),
+                                ),
+                              ),
+                            ),
+                        state.settingsPinSuccess
+                          ? h('div', { className: 'alert alert-ok', style: 'margin-top:10px;' }, iconEl('checkCircle'), h('span', { text: state.settingsPinSuccess }))
+                          : null,
+                      )
+                    : null,
                   h(
                     'div',
                     { className: 'settings-section' },
@@ -11796,14 +12230,200 @@ Minimum version required to store current data is: `+i+`.
         }
       }
 
+      function renderPinLockScreen() {
+        const lu = androidPinParkedUser;
+        const bundle = androidPinParkedBundle;
+        const u = lu ? lu.username : '';
+        const lockedIsGoogle = isGoogleAccount(lu);
+
+        const submitPinUnlock = async (pinValue) => {
+          if (state.pinUnlocking || !lu || !bundle) return;
+          const clean = String(pinValue !== undefined ? pinValue : state.pinUnlockInput).replace(/\D/g, '').slice(0, 6);
+          if (clean.length !== 6) {
+            state.pinUnlockError = 'Enter your 6-digit PIN.';
+            render();
+            return;
+          }
+          if (!androidVerifyPin(u, clean)) {
+            state.pinUnlockAttempts = (state.pinUnlockAttempts || 0) + 1;
+            const remaining = 5 - state.pinUnlockAttempts;
+            if (remaining <= 0) {
+              clearParkedPinSessionToFullLock('Too many incorrect PIN attempts — unlock with your private key or Google account.');
+              return;
+            }
+            state.pinUnlockInput = '';
+            state.pinUnlockError = `Incorrect PIN (${remaining} ${remaining === 1 ? 'attempt' : 'attempts'} remaining).`;
+            render();
+            const inp = document.getElementById('android-pin-unlock-input');
+            if (inp) inp.focus();
+            return;
+          }
+          state.pinUnlocking = true;
+          state.pinUnlockError = '';
+          render();
+          try {
+            await awaitPendingSignOut();
+            const unlockClientId = androidPinParkedClientId || activeClientId || createClientMsgId();
+            await fb.acquireSessionLock(u, unlockClientId);
+            activeClientId = unlockClientId;
+            lastPingSuccessAt = Date.now();
+            lastPingFailedAt = 0;
+            saveLockMarker(lu, unlockClientId, '');
+            const resumeId = androidPinParkedActiveConvId;
+            androidPinParkedUser = null;
+            androidPinParkedBundle = null;
+            androidPinParkedClientId = '';
+            androidPinParkedActiveConvId = null;
+            pendingResumeConvId = resumeId || null;
+            state.pinLocked = false;
+            state.pinLockReason = '';
+            state.pinUnlockInput = '';
+            state.pinUnlockError = '';
+            state.pinUnlockAttempts = 0;
+            state.user = lu;
+            state.keyBundle = bundle;
+            state.loadingConversations = true;
+            state.activeConvId = null;
+            syncDocumentTitle();
+            render();
+            startSessionMonitor(u, unlockClientId);
+            subscribeConversations();
+          } catch (err) {
+            if (err && err.code === 'SESSION_ACTIVE') {
+              clearParkedPinSessionToFullLock(err.message);
+            } else {
+              state.pinUnlockError = 'Could not reach Firebase to resume right now. Check your connection and try again.';
+            }
+          } finally {
+            state.pinUnlocking = false;
+            render();
+          }
+        };
+
+        return h(
+          'div',
+          { className: 'lock-shell' },
+          h(
+            'form',
+            {
+              className: 'lock-card',
+              onSubmit: (e) => {
+                e.preventDefault();
+                submitPinUnlock();
+              },
+            },
+            h(
+              'div',
+              { className: 'lock-head' },
+              h('div', { className: 'lock-badge' }, iconEl('lock')),
+              h(
+                'div',
+                null,
+                h('h2', { className: 'card-title', style: 'margin:0;font-size:19px;', text: 'Enter 6-digit PIN' }),
+                h('p', { className: 'card-desc', style: 'margin:2px 0 0;font-size:12px;', text: 'Android App Lock' }),
+              ),
+            ),
+            h(
+              'div',
+              { className: 'alert alert-ok', style: 'margin-bottom:14px;' },
+              iconEl('shield'),
+              h('span', {
+                text: `${state.pinLockReason} Enter your 6-digit PIN to unlock without re-authenticating.`,
+              }),
+            ),
+            h(
+              'div',
+              { className: 'lock-meta' },
+              createAvatar(u, 'sm'),
+              h(
+                'div',
+                { style: 'min-width:0;' },
+                h(
+                  'div',
+                  { className: 'name-with-badge' },
+                  h('p', { className: 'account-name', text: formatHandle(u) }),
+                  lockedIsGoogle ? googleBadgeEl() : null,
+                ),
+                h('p', { className: 'account-fp mono tabular', text: lu ? formatFpShort(lu.keyFingerprint) : '' }),
+              ),
+            ),
+            h(
+              'div',
+              { className: 'field', style: 'margin-top:16px;' },
+              h('label', { className: 'label', for: 'android-pin-unlock-input', text: '6-digit unlock PIN' }),
+              h('input', {
+                id: 'android-pin-unlock-input',
+                type: 'password',
+                inputmode: 'numeric',
+                autocomplete: 'one-time-code',
+                pattern: '[0-9]*',
+                maxlength: '6',
+                className: 'input mono tabular tfa-code-input',
+                placeholder: '••••••',
+                value: state.pinUnlockInput,
+                disabled: state.pinUnlocking,
+                onInput: (e) => {
+                  const cleaned = e.target.value.replace(/\D/g, '').slice(0, 6);
+                  if (e.target.value !== cleaned) e.target.value = cleaned;
+                  state.pinUnlockInput = cleaned;
+                  state.pinUnlockError = '';
+                  if (cleaned.length === 6) {
+                    submitPinUnlock(cleaned);
+                  }
+                },
+              }),
+            ),
+            state.pinUnlockError
+              ? h('p', { className: 'helper helper-err', role: 'alert', style: 'margin-top:10px;', text: state.pinUnlockError })
+              : null,
+            h(
+              'div',
+              { className: 'lock-actions' },
+              h(
+                'button',
+                { type: 'submit', className: 'btn btn-primary', style: 'width:100%;', disabled: state.pinUnlocking },
+                state.pinUnlocking ? iconEl('spinner') : iconEl('lock'),
+                h('span', { text: state.pinUnlocking ? 'Unlocking...' : 'Unlock with PIN' }),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'btn btn-outline',
+                  style: 'width:100%;',
+                  disabled: state.pinUnlocking,
+                  onClick: () => clearParkedPinSessionToFullLock('Unlock with your private key or Google account to continue.'),
+                },
+                iconEl('key'),
+                h('span', { text: lockedIsGoogle ? 'Use Google sign-in instead' : 'Use private key instead' }),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'btn btn-danger-ghost',
+                  style: 'width:100%;',
+                  disabled: state.pinUnlocking,
+                  onClick: () => signOut(),
+                },
+                iconEl('logout'),
+                h('span', { text: 'Sign out' }),
+              ),
+            ),
+          ),
+        );
+      }
+
       function render() {
         const root = document.getElementById('root');
         const nextTree =
-          state.locked && state.lockedUser
-            ? renderLockedScreen()
-            : state.user && state.keyBundle
-              ? renderWorkspace()
-              : renderAuth();
+          state.pinLocked && androidPinParkedUser
+            ? renderPinLockScreen()
+            : state.locked && state.lockedUser
+              ? renderLockedScreen()
+              : state.user && state.keyBundle
+                ? renderWorkspace()
+                : renderAuth();
 
         applyOneShotRowAnimations(nextTree);
 
@@ -11823,6 +12443,9 @@ Minimum version required to store current data is: `+i+`.
       }
 
       function dismissTopUiLayer(includeMobileChatBack) {
+        if (state.pinLocked || state.locked || !state.user) {
+          return false;
+        }
         if (state.chatMenuOpen) {
           state.chatMenuOpen = false;
           render();
@@ -11893,9 +12516,21 @@ Minimum version required to store current data is: `+i+`.
       }
 
       window.__handleAndroidBack = () => dismissTopUiLayer(true);
+      window.__onAndroidForeground = (elapsedMs, reason) => {
+        if (!state.user || state.locked || state.pinLocked) return false;
+        if (androidHasPin(state.user.username)) {
+          lockInactiveSession(reason || 'App became inactive — enter your 6-digit PIN to continue.');
+          return true;
+        }
+        if (typeof elapsedMs === 'number' && elapsedMs >= 15000) {
+          lockInactiveSession(reason || 'App returned from background — unlock with your key or Google account to continue.');
+          return true;
+        }
+        return false;
+      };
       window.__lockForAndroidLifecycle = (reason) => {
-        if (state.user && !state.locked) {
-          lockInactiveSession(reason || 'App locked — unlock with your key or Google account to continue.');
+        if (state.user && !state.locked && !state.pinLocked) {
+          lockInactiveSession(reason || 'App locked — unlock to continue.');
           return true;
         }
         return false;
