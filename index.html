@@ -1893,6 +1893,7 @@ Minimum version required to store current data is: `+i+`.
         smile: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/></svg>',
         ban: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>',
         expand: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>',
+        trash: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
       };
 
       function iconEl(name, color) {
@@ -4158,6 +4159,10 @@ Minimum version required to store current data is: `+i+`.
         settingsCopiedKey: false,
         settingsGenerating: false,
         settingsSaving: false,
+        settingsLocalClearConfirming: false,
+        settingsClearingLocal: false,
+        settingsLocalClearDone: false,
+        settingsLocalClearError: '',
         deleteConfirmChecked: false,
         deletingAccount: false,
         deleteAccountError: '',
@@ -4340,7 +4345,57 @@ Minimum version required to store current data is: `+i+`.
         state.settingsTfaCopied = false;
         state.settingsTfaShowActiveQr = false;
         state.settingsTfaDisableConfirm = false;
+        state.settingsLocalClearConfirming = false;
+        state.settingsClearingLocal = false;
+        state.settingsLocalClearDone = false;
+        state.settingsLocalClearError = '';
         render();
+      }
+
+      async function clearLocalMessagesWithoutSignOut() {
+        if (!state.user || state.settingsClearingLocal) return;
+        state.settingsClearingLocal = true;
+        state.settingsLocalClearError = '';
+        state.settingsLocalClearDone = false;
+        render();
+        syncSettingsTimer();
+        try {
+          await wipeLocalVault();
+          decryptedMsgCache.clear();
+          lastPreviewStamp.clear();
+          seenLastMsgIds.clear();
+          state.messages = [];
+          state.previews = {};
+          state.unreadCounts = {};
+          state.replyTo = null;
+          state.reactionPickerMsgId = null;
+          state.jumpNotice = '';
+          syncDocumentTitle();
+          if (
+            typeof window !== 'undefined' &&
+            window.AndroidBridge &&
+            typeof window.AndroidBridge.clearLocalCaches === 'function'
+          ) {
+            try {
+              window.AndroidBridge.clearLocalCaches();
+            } catch {
+              // ignore Android cache clear error
+            }
+          }
+          if (state.activeConvId) {
+            const activeId = state.activeConvId;
+            await openConversationById(activeId);
+          }
+          state.settingsLocalClearConfirming = false;
+          state.settingsLocalClearDone = true;
+        } catch (err) {
+          state.settingsLocalClearError =
+            (err && err.message) || 'Could not clear locally stored messages.';
+        } finally {
+          state.settingsClearingLocal = false;
+          render();
+          syncSettingsTimer();
+        }
       }
 
       async function openSettingsModal() {
@@ -4355,6 +4410,10 @@ Minimum version required to store current data is: `+i+`.
         state.settingsDownloaded = false;
         state.settingsConfirmedSaved = false;
         state.settingsCopiedKey = false;
+        state.settingsLocalClearConfirming = false;
+        state.settingsClearingLocal = false;
+        state.settingsLocalClearDone = false;
+        state.settingsLocalClearError = '';
         state.deleteConfirmChecked = false;
         state.deletingAccount = false;
         state.deleteAccountError = '';
@@ -5455,6 +5514,10 @@ Minimum version required to store current data is: `+i+`.
         pendingDirectBlockOps.clear();
         state.settingsGenKey = '';
         state.settingsPendingBundle = null;
+        state.settingsLocalClearConfirming = false;
+        state.settingsClearingLocal = false;
+        state.settingsLocalClearDone = false;
+        state.settingsLocalClearError = '';
         state.deleteConfirmChecked = false;
         state.deletingAccount = false;
         state.deleteAccountError = '';
@@ -9856,6 +9919,82 @@ Minimum version required to store current data is: `+i+`.
                       : null,
                     state.settingsTfaError && !state.settingsTfaSetupOpen
                       ? h('div', { className: 'alert alert-err', role: 'alert', style: 'margin-top:10px;' }, iconEl('alert'), h('span', { text: state.settingsTfaError }))
+                      : null,
+                  ),
+                  h(
+                    'div',
+                    { className: 'settings-section' },
+                    h('p', { style: 'margin:0;font-size:14px;font-weight:600;color:var(--ink);', text: 'Locally stored messages' }),
+                    h('p', {
+                      className: 'card-desc',
+                      style: 'font-size:12px;margin-top:4px;',
+                      text: 'Delete all encrypted chat history stored locally on this device while keeping your account and active session signed in.',
+                    }),
+                    state.settingsLocalClearConfirming
+                      ? h(
+                          'div',
+                          { className: 'danger-zone-box', style: 'margin-top:12px;' },
+                          h('p', {
+                            style: 'margin:0;font-size:12.5px;color:#fecaca;line-height:1.45;',
+                            text: 'Remove all locally cached encrypted messages from this device? Delivered messages cannot be recovered unless another device still has them.',
+                          }),
+                          h(
+                            'div',
+                            { className: 'tfa-actions', style: 'margin-top:10px;' },
+                            h(
+                              'button',
+                              {
+                                type: 'button',
+                                className: 'btn btn-outline',
+                                disabled: state.settingsClearingLocal,
+                                onClick: () => {
+                                  state.settingsLocalClearConfirming = false;
+                                  state.settingsLocalClearError = '';
+                                  render();
+                                  syncSettingsTimer();
+                                },
+                              },
+                              h('span', { text: 'Cancel' }),
+                            ),
+                            h(
+                              'button',
+                              {
+                                type: 'button',
+                                className: 'btn-danger-solid',
+                                style: 'width:auto;flex:1;',
+                                disabled: state.settingsClearingLocal,
+                                onClick: clearLocalMessagesWithoutSignOut,
+                              },
+                              state.settingsClearingLocal ? iconEl('spinner') : iconEl('trash'),
+                              h('span', {
+                                text: state.settingsClearingLocal ? 'Clearing...' : 'Clear local messages',
+                              }),
+                            ),
+                          ),
+                        )
+                      : h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'btn btn-outline',
+                            style: 'width:100%;margin-top:12px;',
+                            disabled: state.settingsClearingLocal,
+                            onClick: () => {
+                              state.settingsLocalClearConfirming = true;
+                              state.settingsLocalClearDone = false;
+                              state.settingsLocalClearError = '';
+                              render();
+                              syncSettingsTimer();
+                            },
+                          },
+                          iconEl('trash'),
+                          h('span', { text: 'Clear locally stored messages' }),
+                        ),
+                    state.settingsLocalClearDone
+                      ? h('div', { className: 'alert alert-ok', style: 'margin-top:10px;' }, iconEl('checkCircle'), h('span', { text: 'All locally stored messages were cleared from this device.' }))
+                      : null,
+                    state.settingsLocalClearError
+                      ? h('div', { className: 'alert alert-err', role: 'alert', style: 'margin-top:10px;' }, iconEl('alert'), h('span', { text: state.settingsLocalClearError }))
                       : null,
                   ),
                   h(

@@ -391,6 +391,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun clearLocalCaches() {
+            runOnUiThread {
+                runCatching {
+                    webView?.clearCache(true)
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun saveTextFile(reqId: String, filename: String, content: String) {
             runOnUiThread {
                 val safeName = filename.ifBlank { "secfactor-chat-private-key.txt" }
