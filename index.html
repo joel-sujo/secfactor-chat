@@ -1687,28 +1687,64 @@ Minimum version required to store current data is: `+i+`.
         return (hex.match(/.{1,4}/g) || [hex]).join(' ');
       }
 
+      // Volatile in-memory cache of derived non-extractable AES-256-GCM keys,
+      // scoped strictly to the active private CryptoKey instance and peer JWK coordinates.
+      let aesKeyCacheByPriv = new WeakMap();
+      const decryptedMsgCache = new Map();
+      const DECRYPTED_CACHE_MAX = 2000;
+
+      function clearCryptoCaches() {
+        aesKeyCacheByPriv = new WeakMap();
+        decryptedMsgCache.clear();
+      }
+
+      function setDecryptedCacheEntry(key, val) {
+        if (decryptedMsgCache.size >= DECRYPTED_CACHE_MAX) {
+          const oldestKey = decryptedMsgCache.keys().next().value;
+          if (oldestKey !== undefined) decryptedMsgCache.delete(oldestKey);
+        }
+        decryptedMsgCache.set(key, val);
+      }
+
       async function deriveConversationAesKey(myEncPrivKey, peerEncPubJwk, convId) {
-        const peerPubKey = await crypto.subtle.importKey(
-          'jwk',
-          { kty: 'EC', crv: 'P-256', x: peerEncPubJwk.x, y: peerEncPubJwk.y },
-          { name: 'ECDH', namedCurve: 'P-256' },
-          false,
-          [],
-        );
-        const sharedBits = new Uint8Array(
-          await crypto.subtle.deriveBits({ name: 'ECDH', public: peerPubKey }, myEncPrivKey, 256),
-        );
-        const hkdfKey = await crypto.subtle.importKey('raw', sharedBits, 'HKDF', false, ['deriveKey']);
-        const salt = await sha256Bytes(convId);
-        const aesKey = await crypto.subtle.deriveKey(
-          { name: 'HKDF', hash: 'SHA-256', salt, info: enc.encode('keylock-aes-gcm-v2') },
-          hkdfKey,
-          { name: 'AES-GCM', length: 256 },
-          false,
-          ['encrypt', 'decrypt'],
-        );
-        sharedBits.fill(0);
-        return aesKey;
+        let privMap = aesKeyCacheByPriv.get(myEncPrivKey);
+        if (!privMap) {
+          privMap = new Map();
+          aesKeyCacheByPriv.set(myEncPrivKey, privMap);
+        }
+        const cacheKey = `${convId}|${peerEncPubJwk.x}|${peerEncPubJwk.y}`;
+        const existingPromise = privMap.get(cacheKey);
+        if (existingPromise) return existingPromise;
+        const derivePromise = (async () => {
+          const peerPubKey = await crypto.subtle.importKey(
+            'jwk',
+            { kty: 'EC', crv: 'P-256', x: peerEncPubJwk.x, y: peerEncPubJwk.y },
+            { name: 'ECDH', namedCurve: 'P-256' },
+            false,
+            [],
+          );
+          const sharedBits = new Uint8Array(
+            await crypto.subtle.deriveBits({ name: 'ECDH', public: peerPubKey }, myEncPrivKey, 256),
+          );
+          const hkdfKey = await crypto.subtle.importKey('raw', sharedBits, 'HKDF', false, ['deriveKey']);
+          const salt = await sha256Bytes(convId);
+          const aesKey = await crypto.subtle.deriveKey(
+            { name: 'HKDF', hash: 'SHA-256', salt, info: enc.encode('keylock-aes-gcm-v2') },
+            hkdfKey,
+            { name: 'AES-GCM', length: 256 },
+            false,
+            ['encrypt', 'decrypt'],
+          );
+          sharedBits.fill(0);
+          return aesKey;
+        })();
+        privMap.set(cacheKey, derivePromise);
+        try {
+          return await derivePromise;
+        } catch (err) {
+          if (privMap.get(cacheKey) === derivePromise) privMap.delete(cacheKey);
+          throw err;
+        }
       }
 
       function buildAad(convId, sender, recipient, clientMsgId) {
@@ -1804,8 +1840,9 @@ Minimum version required to store current data is: `+i+`.
         return auth;
       }
 
-      const PEER_CACHE_TTL_MS = 15 * 1000;
+      const PEER_CACHE_TTL_MS = 2 * 60 * 1000;
       const peerCache = new Map();
+      const peerInFlight = new Map();
       const lastPreviewStamp = new Map();
 
       async function getPeerPublicUser(username, forceFresh) {
@@ -1814,17 +1851,27 @@ Minimum version required to store current data is: `+i+`.
         if (!forceFresh && cached && Date.now() - cached.fetchedAt < PEER_CACHE_TTL_MS) {
           return cached.data;
         }
-        const database = await ensureDb();
-        const path = `users/${u}`;
-        try {
-          const snap = await getDoc(doc(database, 'users', u));
-          if (!snap.exists()) return null;
-          const data = snap.data();
-          peerCache.set(u, { data, fetchedAt: Date.now() });
-          return data;
-        } catch (err) {
-          handleFirestoreError(err, OperationType.GET, path);
+        if (!forceFresh) {
+          const pending = peerInFlight.get(u);
+          if (pending) return pending;
         }
+        const fetchPromise = (async () => {
+          const database = await ensureDb();
+          const path = `users/${u}`;
+          try {
+            const snap = await getDoc(doc(database, 'users', u));
+            if (!snap.exists()) return null;
+            const data = snap.data();
+            peerCache.set(u, { data, fetchedAt: Date.now() });
+            return data;
+          } catch (err) {
+            handleFirestoreError(err, OperationType.GET, path);
+          } finally {
+            if (peerInFlight.get(u) === fetchPromise) peerInFlight.delete(u);
+          }
+        })();
+        peerInFlight.set(u, fetchPromise);
+        return fetchPromise;
       }
 
       const BASE32_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -3025,6 +3072,75 @@ Minimum version required to store current data is: `+i+`.
         });
       }
 
+      async function vaultPutEncryptedMessagesBatch(ownerUsername, items) {
+        const owner = normalizeUsername(ownerUsername);
+        if (!Array.isArray(items) || items.length === 0) return [];
+        if (!state.user || state.user.username !== owner) {
+          return items.map((it) => ({ inserted: false, record: it.msg }));
+        }
+        const records = items.map(({ msg, storageState }) => {
+          const msgIdKey = msg.clientMsgId || msg.id;
+          const vaultKey = makeVaultKey(owner, msg.conversationId, msgIdKey);
+          return {
+            storageState: storageState || 'local-encrypted',
+            hasCreatedAt: Boolean(msg.createdAt),
+            record: {
+              vaultKey,
+              ownerUsername: owner,
+              id: msg.id || msgIdKey,
+              conversationId: msg.conversationId,
+              clientMsgId: msgIdKey,
+              senderUsername: msg.senderUsername,
+              recipientUsername: msg.recipientUsername,
+              ciphertext: msg.ciphertext,
+              iv: msg.iv,
+              algorithm: msg.algorithm || ENCRYPTION_ALGORITHM,
+              createdAt: msg.createdAt || new Date().toISOString(),
+              storageState: storageState || 'local-encrypted',
+            },
+          };
+        });
+        const idb = await openLocalVault();
+        if (!state.user || state.user.username !== owner) {
+          return records.map((r) => ({ inserted: false, record: r.record }));
+        }
+        if (!idb) {
+          return records.map((r) => {
+            const vk = r.record.vaultKey;
+            const inserted = !memoryVaultFallback.has(vk);
+            const prev = memoryVaultFallback.get(vk);
+            const next = prev && prev.storageState === 'local-encrypted' && r.storageState === 'relay-pending' ? prev : r.record;
+            memoryVaultFallback.set(vk, next);
+            return { inserted, record: next };
+          });
+        }
+        return new Promise((resolve, reject) => {
+          const results = new Array(records.length);
+          const tx = idb.transaction(VAULT_STORE, 'readwrite');
+          const store = tx.objectStore(VAULT_STORE);
+          for (let i = 0; i < records.length; i++) {
+            const item = records[i];
+            const getReq = store.get(item.record.vaultKey);
+            getReq.onsuccess = () => {
+              const existing = getReq.result;
+              const inserted = !existing;
+              let saved = item.record;
+              if (existing && existing.storageState === 'local-encrypted' && item.storageState === 'relay-pending') {
+                saved = existing;
+              } else {
+                if (existing && existing.createdAt && !item.hasCreatedAt) {
+                  saved.createdAt = existing.createdAt;
+                }
+                store.put(saved);
+              }
+              results[i] = { inserted, record: saved };
+            };
+          }
+          tx.oncomplete = () => resolve(results);
+          tx.onerror = () => reject(tx.error || new Error('Failed to batch-write local encrypted vault.'));
+        });
+      }
+
       async function vaultGetConversationMessages(ownerUsername, conversationId) {
         const owner = normalizeUsername(ownerUsername);
         const idb = await openLocalVault();
@@ -3605,6 +3721,7 @@ Minimum version required to store current data is: `+i+`.
         relayPendingByMsg = new Map();
         relayStatusLoadedConvId = '';
         inFlightMsgRecipients.clear();
+        clearCryptoCaches();
         state.settingsGenKey = '';
         state.settingsPendingBundle = null;
         stopSettingsTimer();
@@ -3770,6 +3887,11 @@ Minimum version required to store current data is: `+i+`.
         return createAvatar(conv.peer.username, size);
       }
 
+      function makeDecryptCacheKey(msg, peerEncPublicKey) {
+        const myFp = state.user ? state.user.keyFingerprint || '' : '';
+        return `${myFp}|${msg.conversationId}|${msg.clientMsgId || msg.id}|${msg.senderUsername}|${msg.recipientUsername}|${msg.iv}|${msg.ciphertext}|${peerEncPublicKey.x}|${peerEncPublicKey.y}`;
+      }
+
       async function decryptOne(msg, convOrPeer) {
         try {
           const isConvObj = convOrPeer && (convOrPeer.type === 'group' || convOrPeer.peer);
@@ -3801,6 +3923,17 @@ Minimum version required to store current data is: `+i+`.
           }
           if (!peerEncPublicKey) throw new Error('Sender public key missing.');
 
+          const dKey = makeDecryptCacheKey(msg, peerEncPublicKey);
+          const cachedDec = decryptedMsgCache.get(dKey);
+          if (cachedDec) {
+            return {
+              ...msg,
+              plaintext: cachedDec.plaintext,
+              systemEvent: cachedDec.systemEvent,
+              decryptionError: null,
+            };
+          }
+
           const plaintext = await decryptMessage({
             ciphertext: msg.ciphertext,
             iv: msg.iv,
@@ -3812,6 +3945,7 @@ Minimum version required to store current data is: `+i+`.
             clientMsgId: msg.clientMsgId,
           });
           const systemEvent = parseSystemEvent(plaintext);
+          setDecryptedCacheEntry(dKey, { plaintext, systemEvent });
           return { ...msg, plaintext, systemEvent, decryptionError: null };
         } catch {
           return {
@@ -3841,6 +3975,15 @@ Minimum version required to store current data is: `+i+`.
         return body;
       }
 
+      function deleteDeliveredRelaySafe(convId, docId) {
+        const delKey = `${convId}/${docId}`;
+        if (deletingMsgIds.has(delKey)) return;
+        deletingMsgIds.add(delKey);
+        fb.deleteDeliveredMessage(convId, docId)
+          .catch((err) => console.error('Failed to delete delivered relay message:', err))
+          .finally(() => deletingMsgIds.delete(delKey));
+      }
+
       async function persistAndDeleteIfRecipient(me, convId, docId, rawData, isGroup) {
         const msgObj = {
           ...rawData,
@@ -3853,13 +3996,7 @@ Minimum version required to store current data is: `+i+`.
           // 1. Persist ciphertext locally BEFORE removing from Firebase.
           const { inserted, record } = await vaultPutEncryptedMessage(me, msgObj, 'local-encrypted');
           // 2. Delete ONLY this recipient's relayed ciphertext from Firebase once safely stored locally.
-          const delKey = `${convId}/${docId}`;
-          if (!deletingMsgIds.has(delKey)) {
-            deletingMsgIds.add(delKey);
-            fb.deleteDeliveredMessage(convId, docId)
-              .catch((err) => console.error('Failed to delete delivered relay message:', err))
-              .finally(() => deletingMsgIds.delete(delKey));
-          }
+          deleteDeliveredRelaySafe(convId, docId);
           return { inserted, record, deletedFromRelay: true };
         }
         if (isGroup) {
@@ -3869,6 +4006,32 @@ Minimum version required to store current data is: `+i+`.
         // 1:1 sender keeps an encrypted local copy marked awaiting delivery until recipient deletes it.
         const { inserted, record } = await vaultPutEncryptedMessage(me, msgObj, 'relay-pending');
         return { inserted, record, deletedFromRelay: false };
+      }
+
+      function mergeMessagesIntoState(incomingDecList) {
+        if (!Array.isArray(incomingDecList) || incomingDecList.length === 0) return false;
+        const byId = new Map();
+        for (const m of state.messages) {
+          byId.set(m.clientMsgId || m.id, m);
+        }
+        let changed = false;
+        for (const m of incomingDecList) {
+          const cid = m.clientMsgId || m.id;
+          const prev = byId.get(cid);
+          if (!prev) {
+            byId.set(cid, m);
+            changed = true;
+          } else if (prev.storageState !== m.storageState || prev.decryptionError !== m.decryptionError) {
+            byId.set(cid, { ...prev, ...m });
+            changed = true;
+          }
+        }
+        if (changed) {
+          state.messages = Array.from(byId.values()).sort((a, b) =>
+            (a.createdAt || '').localeCompare(b.createdAt || ''),
+          );
+        }
+        return changed;
       }
 
       async function refreshLocalPreview(me, conv) {
@@ -3911,73 +4074,80 @@ Minimum version required to store current data is: `+i+`.
             const isFirstLoad = !hasLoadedConversationsOnce;
             hasLoadedConversationsOnce = true;
 
-            const list = [];
-            for (const docSnap of snap.docs) {
-              const data = docSnap.data();
-              const participants = Array.isArray(data.participants) ? data.participants : [];
-              const rawStamp =
-                data.lastMessageAt && typeof data.lastMessageAt.toMillis === 'function'
-                  ? String(data.lastMessageAt.toMillis())
-                  : data.lastMessageAt
-                    ? tsToIso(data.lastMessageAt)
-                    : 'pending';
-
-              if (data.type === 'group') {
-                const members = [];
-                const peersMap = {};
-                for (const u of participants) {
-                  const userRec = u === me ? state.user : await getPeerPublicUser(u).catch(() => null);
-                  if (userRec) {
-                    members.push(userRec);
-                    peersMap[u] = userRec;
-                  }
-                }
-                if (members.length < 1) continue;
-                const gName = data.name || 'Group chat';
-                const convAdmins =
-                  Array.isArray(data.admins) && data.admins.length > 0
-                    ? data.admins.map(normalizeUsername)
-                    : data.createdBy
-                      ? [normalizeUsername(data.createdBy)]
-                      : [];
-                list.push({
-                  id: docSnap.id,
-                  type: 'group',
-                  name: gName,
-                  title: gName,
-                  peer: null,
-                  members,
-                  peersMap,
-                  createdBy: data.createdBy || '',
-                  admins: convAdmins,
-                  createdAt: tsToIso(data.createdAt),
-                  lastMessageAt: tsToIso(data.lastMessageAt),
-                  stampKey: rawStamp,
-                });
-              } else {
-                const peerName = participants[0] === me ? participants[1] : participants[0];
-                if (!peerName) continue;
-                const peer = await getPeerPublicUser(peerName).catch(() => null);
-                if (!peer) continue;
-                const peersMap = { [me]: state.user, [peer.username]: peer };
-                list.push({
-                  id: docSnap.id,
-                  type: 'direct',
-                  name: formatHandle(peer.username),
-                  title: formatHandle(peer.username),
-                  peer,
-                  members: [state.user, peer],
-                  peersMap,
-                  createdAt: tsToIso(data.createdAt),
-                  lastMessageAt: tsToIso(data.lastMessageAt),
-                  stampKey: rawStamp,
-                });
-              }
-            }
-            if (mySeq !== convSnapSeq) return;
             const prevActive = state.activeConvId
               ? state.conversations.find((c) => c.id === state.activeConvId)
               : null;
+
+            const list = (
+              await Promise.all(
+                snap.docs.map(async (docSnap) => {
+                  const data = docSnap.data();
+                  const participants = Array.isArray(data.participants) ? data.participants : [];
+                  const rawStamp =
+                    data.lastMessageAt && typeof data.lastMessageAt.toMillis === 'function'
+                      ? String(data.lastMessageAt.toMillis())
+                      : data.lastMessageAt
+                        ? tsToIso(data.lastMessageAt)
+                        : 'pending';
+
+                  if (data.type === 'group') {
+                    const resolved = await Promise.all(
+                      participants.map((u) => (u === me ? state.user : getPeerPublicUser(u).catch(() => null))),
+                    );
+                    const members = [];
+                    const peersMap = {};
+                    for (let i = 0; i < participants.length; i++) {
+                      const userRec = resolved[i];
+                      if (userRec) {
+                        members.push(userRec);
+                        peersMap[participants[i]] = userRec;
+                      }
+                    }
+                    if (members.length < 1) return null;
+                    const gName = data.name || 'Group chat';
+                    const convAdmins =
+                      Array.isArray(data.admins) && data.admins.length > 0
+                        ? data.admins.map(normalizeUsername)
+                        : data.createdBy
+                          ? [normalizeUsername(data.createdBy)]
+                          : [];
+                    return {
+                      id: docSnap.id,
+                      type: 'group',
+                      name: gName,
+                      title: gName,
+                      peer: null,
+                      members,
+                      peersMap,
+                      createdBy: data.createdBy || '',
+                      admins: convAdmins,
+                      createdAt: tsToIso(data.createdAt),
+                      lastMessageAt: tsToIso(data.lastMessageAt),
+                      stampKey: rawStamp,
+                    };
+                  }
+                  const peerName = participants[0] === me ? participants[1] : participants[0];
+                  if (!peerName) return null;
+                  const peer = await getPeerPublicUser(peerName).catch(() => null);
+                  if (!peer) return null;
+                  const peersMap = { [me]: state.user, [peer.username]: peer };
+                  return {
+                    id: docSnap.id,
+                    type: 'direct',
+                    name: formatHandle(peer.username),
+                    title: formatHandle(peer.username),
+                    peer,
+                    members: [state.user, peer],
+                    peersMap,
+                    createdAt: tsToIso(data.createdAt),
+                    lastMessageAt: tsToIso(data.lastMessageAt),
+                    stampKey: rawStamp,
+                  };
+                }),
+              )
+            ).filter(Boolean);
+
+            if (mySeq !== convSnapSeq) return;
             if (
               prevActive &&
               prevActive.createdLocallyAt &&
@@ -4013,6 +4183,12 @@ Minimum version required to store current data is: `+i+`.
               } else if (updatedActive.type === 'group') {
                 const keepOptimistic =
                   groupPendingOpsCount > 0 && state.groupSettingsConvId === updatedActive.id;
+                const prevSig = prevActive && prevActive.id === updatedActive.id
+                  ? `${prevActive.name}|${(prevActive.members || []).map((m) => m.keyFingerprint).sort().join(',')}|${(prevActive.admins || []).slice().sort().join(',')}`
+                  : '';
+                const nextSig = `${updatedActive.name}|${(updatedActive.members || []).map((m) => m.keyFingerprint).sort().join(',')}|${(updatedActive.admins || []).slice().sort().join(',')}`;
+                const activeGroupChanged = prevSig !== nextSig;
+
                 if (!keepOptimistic) {
                   if (!isGroupAdmin(updatedActive)) {
                     state.groupSettingsOpen = false;
@@ -4034,25 +4210,38 @@ Minimum version required to store current data is: `+i+`.
                       state.groupSettingsName = updatedActive.name || updatedActive.title || '';
                     }
                   }
-                  state.safetyNumber = await computeGroupSafetyNumber(
-                    updatedActive.members.map((m) => m.keyFingerprint),
-                  );
+                  if (activeGroupChanged) {
+                    state.safetyNumber = await computeGroupSafetyNumber(
+                      updatedActive.members.map((m) => m.keyFingerprint),
+                    );
+                  }
                 }
                 if (mySeq !== convSnapSeq) return;
-                await renderActiveConversationFromVault(me, updatedActive);
+                if (activeGroupChanged) {
+                  await renderActiveConversationFromVault(me, updatedActive);
+                }
               }
             }
             render();
 
-            // Check each updated conversation: drain incoming messages into local encrypted vault & delete from Firebase.
+            // Load local previews in parallel on initial load.
+            if (isFirstLoad) {
+              Promise.all(list.map((conv) => refreshLocalPreview(me, conv)))
+                .then(() => {
+                  if (state.user && state.user.username === me) render();
+                })
+                .catch(() => {});
+            }
+
+            // Check each updated inactive conversation in parallel; active chat already has a live onSnapshot listener.
             for (const conv of list) {
               const isGroup = conv.type === 'group';
-              if (isFirstLoad) {
-                await refreshLocalPreview(me, conv);
-              }
-              const shouldCheck = isFirstLoad || conv.stampKey === 'pending' || lastPreviewStamp.get(conv.id) !== conv.stampKey;
-              if (!shouldCheck) continue;
+              const isActiveLive = conv.id === state.activeConvId && Boolean(unsubMessages);
+              const shouldCheck =
+                !isActiveLive &&
+                (isFirstLoad || conv.stampKey === 'pending' || lastPreviewStamp.get(conv.id) !== conv.stampKey);
               if (conv.stampKey !== 'pending') lastPreviewStamp.set(conv.id, conv.stampKey);
+              if (!shouldCheck) continue;
 
               const mq = query(
                 collection(db, 'conversations', conv.id, 'messages'),
@@ -4062,41 +4251,59 @@ Minimum version required to store current data is: `+i+`.
               getDocs(mq)
                 .then(async (ms) => {
                   if (!state.user || state.user.username !== me) return;
-                  let latestIncoming = null;
+                  const batchItems = [];
+                  const relayDeleteIds = [];
                   for (const docSnap of ms.docs) {
                     const md = docSnap.data();
                     if (md.recipientUsername !== me) continue;
-                    const res = await persistAndDeleteIfRecipient(me, conv.id, docSnap.id, md, isGroup);
-                    if (res.inserted) latestIncoming = res.record;
+                    const msgObj = {
+                      ...md,
+                      id: docSnap.id,
+                      conversationId: conv.id,
+                      clientMsgId: md.clientMsgId || docSnap.id,
+                      createdAt: tsToIso(md.createdAt),
+                    };
+                    batchItems.push({ msg: msgObj, storageState: 'local-encrypted' });
+                    relayDeleteIds.push(docSnap.id);
                   }
-                  await refreshLocalPreview(me, conv);
-                  if (conv.id === state.activeConvId && latestIncoming) {
-                    await renderActiveConversationFromVault(me, conv);
-                    scrollMessagesToBottom();
-                  } else if (
-                    latestIncoming &&
-                    !isFirstLoad &&
-                    conv.id !== state.activeConvId
-                  ) {
+                  let latestIncoming = null;
+                  if (batchItems.length > 0) {
+                    const results = await vaultPutEncryptedMessagesBatch(me, batchItems);
+                    for (let i = 0; i < results.length; i++) {
+                      // Strictly delete from Firestore relay AFTER IndexedDB commit succeeds.
+                      deleteDeliveredRelaySafe(conv.id, relayDeleteIds[i]);
+                      if (results[i].inserted) latestIncoming = results[i].record;
+                    }
+                  }
+                  if (latestIncoming) {
                     const dec = await decryptOne(latestIncoming, conv);
                     const previewText = dec.systemEvent
                       ? formatSystemEventText(dec.systemEvent)
                       : dec.decryptionError
                         ? 'Could not decrypt message'
                         : dec.plaintext;
-                    state.unreadCounts[conv.id] = (state.unreadCounts[conv.id] || 0) + 1;
-                    syncDocumentTitle();
-                    const senderRec = conv.peersMap && conv.peersMap[latestIncoming.senderUsername];
-                    showIncomingToast(
-                      conv.id,
-                      latestIncoming.senderUsername,
-                      previewText,
-                      isGroup ? conv.name : '',
-                      isGoogleAccount(senderRec || latestIncoming.senderUsername),
-                      convHasGoogleAccount(conv),
-                    );
+                    state.previews[conv.id] = formatPreviewText(conv, dec);
+                    if (conv.id === state.activeConvId) {
+                      mergeMessagesIntoState([dec]);
+                      render();
+                      scrollMessagesToBottom();
+                    } else if (!isFirstLoad) {
+                      state.unreadCounts[conv.id] = (state.unreadCounts[conv.id] || 0) + 1;
+                      syncDocumentTitle();
+                      const senderRec = conv.peersMap && conv.peersMap[latestIncoming.senderUsername];
+                      showIncomingToast(
+                        conv.id,
+                        latestIncoming.senderUsername,
+                        previewText,
+                        isGroup ? conv.name : '',
+                        isGoogleAccount(senderRec || latestIncoming.senderUsername),
+                        convHasGoogleAccount(conv),
+                      );
+                      render();
+                    } else {
+                      render();
+                    }
                   }
-                  render();
                 })
                 .catch((err) => {
                   console.error('Inbox sync failed:', err);
@@ -4152,16 +4359,8 @@ Minimum version required to store current data is: `+i+`.
         state.msgDetailsRefreshing = false;
         relayPendingByMsg = new Map();
         relayStatusLoadedConvId = '';
-        state.safetyNumber = isGroup
-          ? await computeGroupSafetyNumber(conv.members.map((m) => m.keyFingerprint))
-          : await computeSafetyNumber(state.user.keyFingerprint, conv.peer.keyFingerprint);
 
-        // Immediately load encrypted message history from local IndexedDB vault and decrypt for display.
-        await renderActiveConversationFromVault(me, conv);
-        state.loadingMessages = false;
-        render();
-        scrollMessagesToBottom();
-
+        // Attach the real-time Firestore listener IMMEDIATELY in parallel with local vault load & safety number.
         const msgPath = `conversations/${convId}/messages`;
         const qRef = query(
           collection(db, 'conversations', convId, 'messages'),
@@ -4176,6 +4375,10 @@ Minimum version required to store current data is: `+i+`.
             const presentIds = new Set();
             const nextPending = new Map();
             const rawDocs = snap.docs.slice().reverse();
+            const toPersistBatch = [];
+            const incomingForMe = [];
+            const deleteAfterPersist = [];
+
             for (const d of rawDocs) {
               const data = d.data();
               const cid = data.clientMsgId || d.id;
@@ -4184,31 +4387,98 @@ Minimum version required to store current data is: `+i+`.
                 if (!nextPending.has(cid)) nextPending.set(cid, new Set());
                 nextPending.get(cid).add(data.recipientUsername);
               }
-              await persistAndDeleteIfRecipient(me, convId, d.id, data, isGroup);
+              const msgObj = {
+                ...data,
+                id: d.id,
+                conversationId: convId,
+                clientMsgId: cid,
+                createdAt: tsToIso(data.createdAt),
+              };
+              if (msgObj.recipientUsername === me) {
+                toPersistBatch.push({ msg: msgObj, storageState: 'local-encrypted' });
+                incomingForMe.push({ ...msgObj, storageState: 'local-encrypted' });
+                deleteAfterPersist.push(d.id);
+              } else if (!isGroup) {
+                toPersistBatch.push({ msg: msgObj, storageState: 'relay-pending' });
+              }
             }
-            // Any of our own previously-sent messages with no remaining relay docs in Firebase have been delivered & deleted by all recipients.
-            const localRows = await vaultGetConversationMessages(me, convId);
-            for (const row of localRows) {
+
+            // Update delivery status immediately in memory.
+            relayPendingByMsg = nextPending;
+            relayStatusLoadedConvId = convId;
+
+            // Decrypt and display newly arrived messages right away without waiting for IDB commit or relay delete.
+            const instantDecryptPromise =
+              incomingForMe.length > 0
+                ? Promise.all(incomingForMe.map((m) => decryptOne(m, conv)))
+                : null;
+
+            // Start the single batched IndexedDB write in parallel.
+            const persistPromise =
+              toPersistBatch.length > 0
+                ? vaultPutEncryptedMessagesBatch(me, toPersistBatch).then((results) => {
+                    // Strictly delete recipient relay docs ONLY AFTER IndexedDB commit completes.
+                    for (let i = 0; i < deleteAfterPersist.length; i++) {
+                      deleteDeliveredRelaySafe(convId, deleteAfterPersist[i]);
+                    }
+                    return results;
+                  })
+                : Promise.resolve([]);
+
+            if (instantDecryptPromise) {
+              const decIncoming = await instantDecryptPromise;
+              if (mySeq !== msgSnapSeq || state.activeConvId !== convId || !state.user) return;
+              const didChange = mergeMessagesIntoState(decIncoming);
+              if (decIncoming.length > 0) {
+                const last = state.messages[state.messages.length - 1];
+                if (last) {
+                  seenLastMsgIds.set(convId, last.clientMsgId || last.id);
+                  state.previews[convId] = formatPreviewText(conv, last);
+                }
+              }
+              if (state.unreadCounts[convId]) {
+                delete state.unreadCounts[convId];
+                syncDocumentTitle();
+              }
+              state.loadingMessages = false;
+              if (didChange) {
+                render();
+                scrollMessagesToBottom();
+              }
+            }
+
+            await persistPromise;
+            if (mySeq !== msgSnapSeq || state.activeConvId !== convId || !state.user) return;
+
+            // Mark delivered sender messages as 'local-encrypted' in one batched IDB write.
+            const deliveredUpgrades = [];
+            let stateChanged = false;
+            for (let i = 0; i < state.messages.length; i++) {
+              const row = state.messages[i];
               if (
                 row.senderUsername === me &&
                 row.storageState === 'relay-pending' &&
                 !presentIds.has(row.clientMsgId) &&
                 !inFlightMsgRecipients.has(row.clientMsgId)
               ) {
-                await vaultPutEncryptedMessage(me, row, 'local-encrypted');
+                deliveredUpgrades.push({ msg: row, storageState: 'local-encrypted' });
+                state.messages[i] = { ...row, storageState: 'local-encrypted' };
+                stateChanged = true;
               }
             }
-            if (mySeq !== msgSnapSeq || state.activeConvId !== convId || !state.user) return;
-            relayPendingByMsg = nextPending;
-            relayStatusLoadedConvId = convId;
-            await renderActiveConversationFromVault(me, conv);
+            if (deliveredUpgrades.length > 0) {
+              vaultPutEncryptedMessagesBatch(me, deliveredUpgrades).catch(() => {});
+            }
             if (state.unreadCounts[convId]) {
               delete state.unreadCounts[convId];
               syncDocumentTitle();
             }
+            const wasLoading = state.loadingMessages;
             state.loadingMessages = false;
-            render();
-            scrollMessagesToBottom();
+            if (wasLoading || stateChanged) {
+              render();
+              if (wasLoading) scrollMessagesToBottom();
+            }
           },
           (error) => {
             state.loadingMessages = false;
@@ -4217,6 +4487,53 @@ Minimum version required to store current data is: `+i+`.
             handleFirestoreError(error, OperationType.LIST, msgPath);
           },
         );
+
+        // Compute safety number and load cached local vault history in parallel.
+        const safetyPromise = isGroup
+          ? computeGroupSafetyNumber(conv.members.map((m) => m.keyFingerprint))
+          : computeSafetyNumber(state.user.keyFingerprint, conv.peer.keyFingerprint);
+        const vaultPromise = (async () => {
+          const localRows = await vaultGetConversationMessages(me, convId);
+          const decList = await Promise.all(localRows.map((m) => decryptOne(m, conv)));
+          if (state.activeConvId !== convId) return;
+          mergeMessagesIntoState(decList);
+          if (relayStatusLoadedConvId === convId) {
+            const upgrades = [];
+            for (let i = 0; i < state.messages.length; i++) {
+              const row = state.messages[i];
+              const cid = row.clientMsgId || row.id;
+              if (
+                row.senderUsername === me &&
+                row.storageState === 'relay-pending' &&
+                !relayPendingByMsg.has(cid) &&
+                !inFlightMsgRecipients.has(cid)
+              ) {
+                upgrades.push({ msg: row, storageState: 'local-encrypted' });
+                state.messages[i] = { ...row, storageState: 'local-encrypted' };
+              }
+            }
+            if (upgrades.length > 0) {
+              vaultPutEncryptedMessagesBatch(me, upgrades).catch(() => {});
+            }
+          }
+          if (state.messages.length > 0) {
+            const last = state.messages[state.messages.length - 1];
+            seenLastMsgIds.set(convId, last.clientMsgId || last.id);
+            state.previews[convId] = formatPreviewText(conv, last);
+          }
+        })();
+
+        await vaultPromise;
+        if (state.activeConvId === convId) {
+          state.loadingMessages = false;
+          render();
+          scrollMessagesToBottom();
+        }
+        const fp = await safetyPromise;
+        if (state.activeConvId === convId) {
+          state.safetyNumber = fp;
+          if (state.securityOpen) render();
+        }
       }
 
       async function signOut(noticeMessage, options) {
@@ -4314,6 +4631,9 @@ Minimum version required to store current data is: `+i+`.
         lastPreviewStamp.clear();
         seenLastMsgIds.clear();
         deletingMsgIds.clear();
+        peerCache.clear();
+        peerInFlight.clear();
+        clearCryptoCaches();
         hasLoadedConversationsOnce = false;
         syncDocumentTitle();
         const authSignOutOp =
@@ -6329,7 +6649,9 @@ Minimum version required to store current data is: `+i+`.
           }
 
           const sendCurrent = async () => {
-            if (state.sending || !activeConv) return;
+            if (!activeConv || !state.user || !state.keyBundle) return;
+            const targetConv = activeConv;
+            const senderName = state.user.username;
             const text = state.draft.trim();
             if (!text) return;
             if (text.length > MAX_MESSAGE_CHARS) {
@@ -6337,111 +6659,149 @@ Minimum version required to store current data is: `+i+`.
               render();
               return;
             }
-            state.sending = true;
+            const clientMsgId = createClientMsgId();
+            const nowIso = new Date().toISOString();
+            const isGroupSend = targetConv.type === 'group';
+            const rollbackDraft = text;
+            // Immediately clear input so consecutive messages feel instant & prevent double-send.
+            state.draft = '';
             state.sendError = '';
-            render();
-            let activeClientMsgId = '';
+            const cEl = document.getElementById('composer-input');
+            if (cEl) {
+              cEl.value = '';
+              cEl.rows = 1;
+            }
+            const sendBtnEl = document.getElementById('composer-send-btn');
+            if (sendBtnEl) sendBtnEl.disabled = true;
+
             try {
-              const clientMsgId = createClientMsgId();
-              activeClientMsgId = clientMsgId;
-              const nowIso = new Date().toISOString();
-              if (activeConv.type === 'group') {
-                // 1. Encrypt 1 self-encrypted copy locally so sender can always decrypt after relay deletion.
-                const selfEncrypted = await encryptMessage({
-                  plaintext: text,
-                  myEncPrivateKey: state.keyBundle.encPrivateKey,
-                  peerEncPublicKey: state.keyBundle.encPublicKey,
-                  conversationId: activeConv.id,
-                  senderUsername: state.user.username,
-                  recipientUsername: state.user.username,
-                  clientMsgId,
-                });
-                // 2. Encrypt pairwise copy for each other member in the group.
-                const others = activeConv.members.filter((m) => m.username !== state.user.username);
-                const recipientEnvelopes = [];
-                for (const member of others) {
-                  const encrypted = await encryptMessage({
+              if (isGroupSend) {
+                const others = targetConv.members.filter((m) => m.username !== senderName);
+                // Encrypt self copy and all group recipient envelopes in parallel (uses cached ECDH keys).
+                const [selfEncrypted, recipientEnvelopes] = await Promise.all([
+                  encryptMessage({
                     plaintext: text,
                     myEncPrivateKey: state.keyBundle.encPrivateKey,
-                    peerEncPublicKey: member.encPublicKey,
-                    conversationId: activeConv.id,
-                    senderUsername: state.user.username,
-                    recipientUsername: member.username,
+                    peerEncPublicKey: state.keyBundle.encPublicKey,
+                    conversationId: targetConv.id,
+                    senderUsername: senderName,
+                    recipientUsername: senderName,
                     clientMsgId,
-                  });
-                  recipientEnvelopes.push({
-                    recipientUsername: member.username,
-                    relayDocId: createClientMsgId(),
-                    encrypted,
-                  });
-                }
+                  }),
+                  Promise.all(
+                    others.map(async (member) => {
+                      const encrypted = await encryptMessage({
+                        plaintext: text,
+                        myEncPrivateKey: state.keyBundle.encPrivateKey,
+                        peerEncPublicKey: member.encPublicKey,
+                        conversationId: targetConv.id,
+                        senderUsername: senderName,
+                        recipientUsername: member.username,
+                        clientMsgId,
+                      });
+                      return {
+                        recipientUsername: member.username,
+                        relayDocId: createClientMsgId(),
+                        encrypted,
+                      };
+                    }),
+                  ),
+                ]);
                 inFlightMsgRecipients.set(clientMsgId, new Set(others.map((m) => m.username)));
-                await vaultPutEncryptedMessage(
-                  state.user.username,
-                  {
-                    id: clientMsgId,
-                    conversationId: activeConv.id,
-                    clientMsgId,
-                    senderUsername: state.user.username,
-                    recipientUsername: state.user.username,
-                    ciphertext: selfEncrypted.ciphertext,
-                    iv: selfEncrypted.iv,
-                    algorithm: selfEncrypted.algorithm,
-                    createdAt: nowIso,
-                  },
-                  'relay-pending',
-                );
-                await renderActiveConversationFromVault(state.user.username, activeConv);
-                await fb.sendGroupEncryptedMessage(
-                  activeConv.id,
-                  state.user.username,
-                  recipientEnvelopes,
+                const localRecord = {
+                  id: clientMsgId,
+                  conversationId: targetConv.id,
                   clientMsgId,
+                  senderUsername: senderName,
+                  recipientUsername: senderName,
+                  ciphertext: selfEncrypted.ciphertext,
+                  iv: selfEncrypted.iv,
+                  algorithm: selfEncrypted.algorithm,
+                  createdAt: nowIso,
+                  storageState: 'relay-pending',
+                };
+                const decCacheKey = makeDecryptCacheKey(localRecord, state.keyBundle.encPublicKey);
+                setDecryptedCacheEntry(decCacheKey, { plaintext: text, systemEvent: null });
+                const optimisticMsg = { ...localRecord, plaintext: text, systemEvent: null, decryptionError: null };
+                if (state.activeConvId === targetConv.id) {
+                  mergeMessagesIntoState([optimisticMsg]);
+                }
+                seenLastMsgIds.set(targetConv.id, clientMsgId);
+                state.previews[targetConv.id] = formatPreviewText(targetConv, optimisticMsg);
+                targetConv.lastMessageAt = nowIso;
+                state.conversations.sort((a, b) =>
+                  (b.lastMessageAt || b.createdAt).localeCompare(a.lastMessageAt || a.createdAt),
                 );
+                render();
+                scrollMessagesToBottom();
+                // Persist locally encrypted copy AND relay to Firestore in parallel.
+                await Promise.all([
+                  vaultPutEncryptedMessage(senderName, localRecord, 'relay-pending'),
+                  fb.sendGroupEncryptedMessage(
+                    targetConv.id,
+                    senderName,
+                    recipientEnvelopes,
+                    clientMsgId,
+                  ),
+                ]);
               } else {
                 const encrypted = await encryptMessage({
                   plaintext: text,
                   myEncPrivateKey: state.keyBundle.encPrivateKey,
-                  peerEncPublicKey: activeConv.peer.encPublicKey,
-                  conversationId: activeConv.id,
-                  senderUsername: state.user.username,
-                  recipientUsername: activeConv.peer.username,
+                  peerEncPublicKey: targetConv.peer.encPublicKey,
+                  conversationId: targetConv.id,
+                  senderUsername: senderName,
+                  recipientUsername: targetConv.peer.username,
                   clientMsgId,
                 });
-                inFlightMsgRecipients.set(clientMsgId, new Set([activeConv.peer.username]));
-                // Save sender's own encrypted copy in local vault before relaying via Firebase.
-                await vaultPutEncryptedMessage(
-                  state.user.username,
-                  {
-                    id: clientMsgId,
-                    conversationId: activeConv.id,
-                    clientMsgId,
-                    senderUsername: state.user.username,
-                    recipientUsername: activeConv.peer.username,
-                    ciphertext: encrypted.ciphertext,
-                    iv: encrypted.iv,
-                    algorithm: encrypted.algorithm,
-                    createdAt: nowIso,
-                  },
-                  'relay-pending',
-                );
-                await renderActiveConversationFromVault(state.user.username, activeConv);
-                await fb.sendEncryptedMessage(
-                  activeConv.id,
-                  state.user.username,
-                  activeConv.peer.username,
-                  encrypted,
+                inFlightMsgRecipients.set(clientMsgId, new Set([targetConv.peer.username]));
+                const localRecord = {
+                  id: clientMsgId,
+                  conversationId: targetConv.id,
                   clientMsgId,
+                  senderUsername: senderName,
+                  recipientUsername: targetConv.peer.username,
+                  ciphertext: encrypted.ciphertext,
+                  iv: encrypted.iv,
+                  algorithm: encrypted.algorithm,
+                  createdAt: nowIso,
+                  storageState: 'relay-pending',
+                };
+                const decCacheKey = makeDecryptCacheKey(localRecord, targetConv.peer.encPublicKey);
+                setDecryptedCacheEntry(decCacheKey, { plaintext: text, systemEvent: null });
+                const optimisticMsg = { ...localRecord, plaintext: text, systemEvent: null, decryptionError: null };
+                if (state.activeConvId === targetConv.id) {
+                  mergeMessagesIntoState([optimisticMsg]);
+                }
+                seenLastMsgIds.set(targetConv.id, clientMsgId);
+                state.previews[targetConv.id] = formatPreviewText(targetConv, optimisticMsg);
+                targetConv.lastMessageAt = nowIso;
+                state.conversations.sort((a, b) =>
+                  (b.lastMessageAt || b.createdAt).localeCompare(a.lastMessageAt || a.createdAt),
                 );
+                render();
+                scrollMessagesToBottom();
+                // Persist locally encrypted copy AND relay to Firestore in parallel.
+                await Promise.all([
+                  vaultPutEncryptedMessage(senderName, localRecord, 'relay-pending'),
+                  fb.sendEncryptedMessage(
+                    targetConv.id,
+                    senderName,
+                    targetConv.peer.username,
+                    encrypted,
+                    clientMsgId,
+                  ),
+                ]);
               }
-              state.draft = '';
             } catch {
+              if (state.activeConvId === targetConv.id) {
+                state.messages = state.messages.filter((m) => (m.clientMsgId || m.id) !== clientMsgId);
+              }
+              if (!state.draft.trim()) state.draft = rollbackDraft;
               state.sendError = 'Failed to encrypt and save message to Firebase.';
-            } finally {
-              if (activeClientMsgId) inFlightMsgRecipients.delete(activeClientMsgId);
-              state.sending = false;
               render();
-              scrollMessagesToBottom();
+            } finally {
+              inFlightMsgRecipients.delete(clientMsgId);
               const c = document.getElementById('composer-input');
               if (c) c.focus();
             }
@@ -6671,7 +7031,7 @@ Minimum version required to store current data is: `+i+`.
                       state.draft = e.target.value;
                       e.target.rows = Math.min(5, Math.max(1, e.target.value.split('\n').length));
                       const sendBtn = document.getElementById('composer-send-btn');
-                      if (sendBtn) sendBtn.disabled = state.sending || !state.draft.trim();
+                      if (sendBtn) sendBtn.disabled = !state.draft.trim();
                     },
                     onKeydown: (e) => {
                       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendCurrent(); }
@@ -6684,9 +7044,9 @@ Minimum version required to store current data is: `+i+`.
                       type: 'submit',
                       className: 'send-btn',
                       'aria-label': 'Send encrypted message',
-                      disabled: state.sending || !state.draft.trim(),
+                      disabled: !state.draft.trim(),
                     },
-                    iconEl(state.sending ? 'spinner' : 'send'),
+                    iconEl('send'),
                   ),
                 ),
               ),
@@ -7195,6 +7555,8 @@ Minimum version required to store current data is: `+i+`.
             try {
               const updatedUser = await fb.rotatePublicKey(state.settingsPendingBundle);
               const newBundle = state.settingsPendingBundle;
+              clearCryptoCaches();
+              peerCache.set(updatedUser.username, { data: updatedUser, fetchedAt: Date.now() });
               state.user = updatedUser;
               state.keyBundle = newBundle;
               saveLockMarker(updatedUser, activeClientId, '');
