@@ -565,39 +565,178 @@
       .msg-reply-btn:focus-visible,
       .msg-react-btn:focus-visible { outline: 2px solid var(--dark-accent); outline-offset: 2px; }
 
+      @keyframes sheetUp {
+        from { opacity: 0; transform: translateY(18px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      .msg-row.picker-open .bubble.mine,
+      .msg-row.picker-open .bubble.theirs {
+        box-shadow: 0 0 0 2px rgba(123, 212, 191, 0.45);
+      }
+      .msg-row.picker-open .bubble.tone-pink {
+        box-shadow: 0 0 0 2px rgba(244, 114, 182, 0.52);
+      }
+
       .reaction-picker-backdrop {
         position: fixed; inset: 0; z-index: 40; background: transparent;
       }
       .reaction-picker {
-        position: absolute; bottom: calc(100% + 6px); z-index: 45;
-        display: flex; align-items: center; gap: 2px;
-        padding: 4px 5px; border-radius: 999px;
+        position: absolute; z-index: 45;
+        width: 332px; max-width: calc(100vw - 32px);
+        border-radius: 14px;
         background: var(--surface-elevated);
         border: 1px solid var(--line-strong);
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-        animation: msgIn 120ms ease-out;
+        box-shadow: 0 18px 44px rgba(0, 0, 0, 0.58);
+        overflow: hidden;
+        animation: msgIn 140ms cubic-bezier(0.16, 1, 0.3, 1);
       }
+      .reaction-picker.place-top { bottom: calc(100% + 8px); }
+      .reaction-picker.place-bottom { top: calc(100% + 8px); }
       .msg-row.mine .reaction-picker { right: 0; }
       .msg-row.theirs .reaction-picker { left: 0; }
+
+      .reaction-sheet-backdrop {
+        position: fixed; inset: 0; z-index: 55;
+        background: rgba(0, 0, 0, 0.56);
+        display: flex; align-items: flex-end; justify-content: center;
+      }
+      .reaction-sheet {
+        width: 100%; max-width: 520px;
+        background: var(--surface);
+        border-top: 1px solid var(--line-strong);
+        border-left: 1px solid var(--line);
+        border-right: 1px solid var(--line);
+        border-radius: 18px 18px 0 0;
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+        box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.62);
+        animation: sheetUp 160ms cubic-bezier(0.16, 1, 0.3, 1);
+        overflow: hidden;
+      }
+      .reaction-sheet-handle {
+        width: 36px; height: 4px; border-radius: 999px;
+        background: var(--line-strong); margin: 9px auto 2px;
+      }
+
+      @media (max-width: 639px) {
+        .reaction-picker-desktop { display: none !important; }
+      }
+      @media (min-width: 640px) {
+        .reaction-sheet-mobile { display: none !important; }
+      }
+
+      .reaction-picker-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 10px 12px 9px;
+        border-bottom: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.015);
+      }
+      .reaction-sheet .reaction-picker-head {
+        padding: 10px 16px;
+      }
+      .reaction-picker-meta {
+        min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px;
+      }
+      .reaction-picker-author {
+        font-size: 11.5px; font-weight: 600; color: var(--dark-accent);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .reaction-picker-author.tone-pink { color: #f9a8d4; }
+      .reaction-picker-snippet {
+        font-size: 12px; color: var(--ink-muted);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .reaction-picker-head-actions {
+        display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+      }
+      .reaction-clear-btn {
+        border: 1px solid var(--line-strong); border-radius: 7px;
+        background: var(--canvas); color: var(--ink-muted);
+        font: inherit; font-size: 11px; font-weight: 600;
+        padding: 4px 8px; cursor: pointer; white-space: nowrap;
+        display: inline-flex; align-items: center; gap: 4px;
+        transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+      }
+      .reaction-clear-btn:hover {
+        background: var(--surface-hover); color: var(--ink); border-color: var(--dark-accent);
+      }
+      .reaction-clear-btn.tone-pink:hover { border-color: #f472b6; }
+      .reaction-picker-close {
+        width: 28px; height: 28px; border: 0; border-radius: 7px;
+        background: transparent; color: var(--ink-subtle);
+        display: inline-flex; align-items: center; justify-content: center;
+        cursor: pointer; flex-shrink: 0;
+        transition: background 120ms ease, color 120ms ease;
+      }
+      .reaction-picker-close:hover { background: var(--surface-hover); color: var(--ink); }
+
+      .reaction-picker-grid {
+        display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px;
+        padding: 10px 12px;
+      }
+      .reaction-sheet .reaction-picker-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+        padding: 12px 16px;
+      }
       .reaction-emoji-btn {
-        width: 32px; height: 32px; border: 0; border-radius: 999px;
+        height: 36px; border: 1px solid transparent; border-radius: 9px;
         background: transparent; cursor: pointer;
         display: inline-flex; align-items: center; justify-content: center;
-        font-size: 18px; line-height: 1;
-        transition: transform 110ms ease, background 110ms ease;
+        font-size: 19px; line-height: 1;
+        transition: transform 110ms cubic-bezier(0.16, 1, 0.3, 1), background 110ms ease, border-color 110ms ease;
+      }
+      .reaction-sheet .reaction-emoji-btn {
+        height: 46px; border-radius: 11px; font-size: 22px;
+        background: rgba(255, 255, 255, 0.025);
+        border-color: rgba(255, 255, 255, 0.04);
       }
       .reaction-emoji-btn:hover {
-        background: var(--surface-hover); transform: scale(1.18);
+        background: var(--surface-hover); border-color: var(--line-strong);
+        transform: translateY(-1px) scale(1.08);
       }
+      .reaction-emoji-btn:active { transform: scale(0.95); }
       .reaction-emoji-btn.active {
-        background: rgba(123, 212, 191, 0.22);
-        box-shadow: inset 0 0 0 1.5px rgba(123, 212, 191, 0.55);
+        background: rgba(23, 132, 108, 0.22);
+        border-color: rgba(123, 212, 191, 0.56);
       }
       .reaction-emoji-btn.active.tone-pink {
-        background: rgba(244, 114, 182, 0.22);
-        box-shadow: inset 0 0 0 1.5px rgba(244, 114, 182, 0.55);
+        background: rgba(219, 39, 119, 0.22);
+        border-color: rgba(244, 114, 182, 0.58);
       }
       .reaction-emoji-btn:focus-visible { outline: 2px solid var(--dark-accent); outline-offset: 1px; }
+
+      .reaction-picker-actions {
+        display: flex; align-items: center; gap: 6px;
+        padding: 6px 8px;
+        border-top: 1px solid var(--line);
+        background: rgba(0, 0, 0, 0.14);
+      }
+      .reaction-sheet .reaction-picker-actions {
+        padding: 10px 16px 14px; gap: 8px;
+      }
+      .reaction-action-btn {
+        flex: 1; min-width: 0; height: 32px; padding: 0 10px;
+        border: 1px solid transparent; border-radius: 8px;
+        background: transparent; color: var(--ink-muted);
+        font: inherit; font-size: 12px; font-weight: 500;
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        cursor: pointer; white-space: nowrap;
+        transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+      }
+      .reaction-sheet .reaction-action-btn {
+        height: 44px; border-radius: 10px; font-size: 13px; font-weight: 600;
+        background: var(--surface-elevated); border-color: var(--line);
+      }
+      .reaction-action-btn:hover {
+        background: var(--surface-hover); border-color: var(--line-strong); color: var(--ink);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .reaction-picker,
+        .reaction-sheet,
+        .reaction-emoji-btn {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
 
       .msg-reactions-row {
         display: flex; flex-wrap: wrap; gap: 4px; max-width: 85%;
@@ -1586,7 +1725,29 @@ Minimum version required to store current data is: `+i+`.
         return getGroupAdmins(conv).filter((a) => a !== actor).length;
       }
       const SYS_EVENT_PREFIX = '__SECFACTOR_SYS__:';
-      const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+      const REACTION_EMOJIS = [
+        '👍', '❤️', '😂', '😮', '😢', '🙏',
+        '🔥', '🎉', '👏', '💯', '🤔', '😍',
+        '🙌', '👀', '👎', '🤝',
+      ];
+      const REACTION_EMOJI_LABELS = {
+        '👍': 'Thumbs up',
+        '❤️': 'Heart',
+        '😂': 'Laughing',
+        '😮': 'Surprised',
+        '😢': 'Sad',
+        '🙏': 'Thank you',
+        '🔥': 'Fire',
+        '🎉': 'Celebrate',
+        '👏': 'Clap',
+        '💯': '100%',
+        '🤔': 'Thinking',
+        '😍': 'Love it',
+        '🙌': 'Raising hands',
+        '👀': 'Looking',
+        '👎': 'Thumbs down',
+        '🤝': 'Agreed',
+      };
       function encodeSystemEvent(type, actorUsername) {
         return `${SYS_EVENT_PREFIX}${JSON.stringify({ type, actor: normalizeUsername(actorUsername) })}`;
       }
@@ -4232,6 +4393,7 @@ Minimum version required to store current data is: `+i+`.
         msgDetailsError: '',
         replyTo: null,
         reactionPickerMsgId: null,
+        reactionPickerPlacement: 'top',
         jumpNotice: '',
         dmBlockConfirmOpen: false,
         dmBlockConfirmConvId: null,
@@ -7916,6 +8078,7 @@ Minimum version required to store current data is: `+i+`.
           const activeHasGoogle = convHasGoogleAccount(activeConv);
           const msgTone = activeHasGoogle ? 'tone-pink' : 'tone-green';
           const msgInner = h('div', { className: 'messages-inner' });
+          let activeReactionSheetNode = null;
           if (state.loadingMessages) {
             msgInner.appendChild(h('div', { className: 'empty-mini' }, iconEl('spinner')));
           } else if (state.messages.length === 0 && !dmBlock.blocked) {
@@ -8102,10 +8265,131 @@ Minimum version required to store current data is: `+i+`.
               }
             };
 
+            let activePickerContext = null;
+
+            const buildReactionPickerContents = (ctx) => {
+              const targetMsg = ctx.msg;
+              const targetId = ctx.msgDomId;
+              const targetAuthor = ctx.isMine ? 'You' : formatHandle(targetMsg.senderUsername);
+              const targetSnippet = truncateReplySnippet(targetMsg.plaintext) || 'Message';
+              return [
+                h(
+                  'div',
+                  { className: 'reaction-picker-head' },
+                  h(
+                    'div',
+                    { className: 'reaction-picker-meta' },
+                    h('span', { className: `reaction-picker-author ${msgTone}`, text: `React to ${targetAuthor}` }),
+                    h('span', { className: 'reaction-picker-snippet', text: targetSnippet }),
+                  ),
+                  h(
+                    'div',
+                    { className: 'reaction-picker-head-actions' },
+                    ctx.myActiveReaction
+                      ? h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: `reaction-clear-btn ${msgTone}`,
+                            title: `Remove ${ctx.myActiveReaction}`,
+                            'aria-label': `Remove ${ctx.myActiveReaction} reaction`,
+                            onClick: (e) => {
+                              e.stopPropagation();
+                              sendReactionForMessage(targetId, ctx.myActiveReaction);
+                            },
+                          },
+                          h('span', { text: `Remove ${ctx.myActiveReaction}` }),
+                        )
+                      : null,
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'reaction-picker-close',
+                        'aria-label': 'Close reaction picker',
+                        title: 'Close',
+                        onClick: (e) => {
+                          e.stopPropagation();
+                          state.reactionPickerMsgId = null;
+                          render();
+                        },
+                      },
+                      iconEl('close'),
+                    ),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'reaction-picker-grid', role: 'group', 'aria-label': 'Reaction emojis' },
+                  ...REACTION_EMOJIS.map((emoji) => {
+                    const isActive = ctx.myActiveReaction === emoji;
+                    const label = REACTION_EMOJI_LABELS[emoji] || emoji;
+                    return h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: `reaction-emoji-btn ${isActive ? `active ${msgTone}` : ''}`,
+                        title: isActive ? `Remove ${label} (${emoji})` : `${label} (${emoji})`,
+                        'aria-label': isActive ? `Remove ${label} reaction` : `React with ${label}`,
+                        'aria-pressed': isActive ? 'true' : 'false',
+                        onClick: (e) => {
+                          e.stopPropagation();
+                          sendReactionForMessage(targetId, emoji);
+                        },
+                      },
+                      emoji,
+                    );
+                  }),
+                ),
+                h(
+                  'div',
+                  { className: 'reaction-picker-actions' },
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'reaction-action-btn',
+                      onClick: ctx.startReply,
+                    },
+                    iconEl('reply'),
+                    h('span', { text: 'Reply' }),
+                  ),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'reaction-action-btn',
+                      onClick: ctx.copyMsgText,
+                    },
+                    iconEl('copy'),
+                    h('span', { text: 'Copy' }),
+                  ),
+                  ctx.isMine
+                    ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'reaction-action-btn',
+                          onClick: (e) => {
+                            e.stopPropagation();
+                            state.reactionPickerMsgId = null;
+                            state.msgDetailsId = targetId;
+                            state.msgDetailsError = '';
+                            render();
+                          },
+                        },
+                        iconEl('shield'),
+                        h('span', { text: 'Details' }),
+                      )
+                    : null,
+                ),
+              ];
+            };
+
             if (state.reactionPickerMsgId) {
               msgInner.appendChild(
                 h('div', {
-                  className: 'reaction-picker-backdrop',
+                  className: 'reaction-picker-backdrop reaction-picker-desktop',
                   'aria-hidden': 'true',
                   onClick: (e) => {
                     e.stopPropagation();
@@ -8228,38 +8512,38 @@ Minimum version required to store current data is: `+i+`.
                 }
               };
 
+              const copyMsgText = async (e) => {
+                if (e) e.stopPropagation();
+                state.reactionPickerMsgId = null;
+                try {
+                  await copyTextSafe(msg.plaintext || '');
+                  state.jumpNotice = 'Message copied to clipboard.';
+                } catch {
+                  state.jumpNotice = 'Could not copy message.';
+                }
+                render();
+                setTimeout(() => {
+                  if (
+                    state.jumpNotice === 'Message copied to clipboard.' ||
+                    state.jumpNotice === 'Could not copy message.'
+                  ) {
+                    state.jumpNotice = '';
+                    render();
+                  }
+                }, 2200);
+              };
+
+              const pickerCtx = pickerOpen && canInteract
+                ? { msg, msgDomId, isMine, myActiveReaction, startReply, copyMsgText }
+                : null;
+              if (pickerCtx) {
+                activePickerContext = pickerCtx;
+              }
+
               const actionsWrap = canInteract
                 ? h(
                     'div',
                     { className: 'msg-actions' },
-                    pickerOpen
-                      ? h(
-                          'div',
-                          {
-                            className: 'reaction-picker',
-                            role: 'toolbar',
-                            'aria-label': 'Choose a reaction',
-                            onClick: (e) => e.stopPropagation(),
-                          },
-                          ...REACTION_EMOJIS.map((emoji) =>
-                            h(
-                              'button',
-                              {
-                                type: 'button',
-                                className: `reaction-emoji-btn ${myActiveReaction === emoji ? `active ${msgTone}` : ''}`,
-                                title: myActiveReaction === emoji ? `Remove ${emoji}` : `React with ${emoji}`,
-                                'aria-label': myActiveReaction === emoji ? `Remove ${emoji} reaction` : `React with ${emoji}`,
-                                'aria-pressed': myActiveReaction === emoji ? 'true' : 'false',
-                                onClick: (e) => {
-                                  e.stopPropagation();
-                                  sendReactionForMessage(msgDomId, emoji);
-                                },
-                              },
-                              emoji,
-                            ),
-                          ),
-                        )
-                      : null,
                     h(
                       'button',
                       {
@@ -8270,7 +8554,19 @@ Minimum version required to store current data is: `+i+`.
                         'aria-expanded': pickerOpen ? 'true' : 'false',
                         onClick: (e) => {
                           e.stopPropagation();
-                          state.reactionPickerMsgId = pickerOpen ? null : msgDomId;
+                          if (pickerOpen) {
+                            state.reactionPickerMsgId = null;
+                          } else {
+                            let placement = 'top';
+                            const scrollBox = document.getElementById('messages-scroll');
+                            const btnRect = e.currentTarget && e.currentTarget.getBoundingClientRect ? e.currentTarget.getBoundingClientRect() : null;
+                            const boxRect = scrollBox && scrollBox.getBoundingClientRect ? scrollBox.getBoundingClientRect() : null;
+                            if (btnRect && boxRect && btnRect.top - boxRect.top < 250) {
+                              placement = 'bottom';
+                            }
+                            state.reactionPickerPlacement = placement;
+                            state.reactionPickerMsgId = msgDomId;
+                          }
                           render();
                         },
                       },
@@ -8374,7 +8670,7 @@ Minimum version required to store current data is: `+i+`.
                 groupedReactions.length > 0
                   ? h(
                       'div',
-                      { className: 'msg-reactions-row', role: 'group', 'aria-label': 'Message reactions' },
+                      { className: 'msg-reactions-row', 'data-key': 'reactions-row', role: 'group', 'aria-label': 'Message reactions' },
                       ...groupedReactions.map((entry) => {
                         const reactorNames = entry.actors
                           .map((a) => (a === myUsernameNorm ? 'You' : formatHandle(a)))
@@ -8410,11 +8706,50 @@ Minimum version required to store current data is: `+i+`.
                   },
                   h(
                     'div',
-                    { className: 'msg-bubble-line' },
+                    { className: 'msg-bubble-line', 'data-key': 'bubble-line' },
                     isMine ? actionsWrap : bubbleEl,
                     isMine ? bubbleEl : actionsWrap,
                   ),
                   reactionsRow,
+                  pickerCtx
+                    ? h(
+                        'div',
+                        {
+                          className: `reaction-picker reaction-picker-desktop ${state.reactionPickerPlacement === 'bottom' ? 'place-bottom' : 'place-top'}`,
+                          'data-key': 'reaction-picker',
+                          role: 'dialog',
+                          'aria-label': 'Message reactions and actions',
+                          onClick: (e) => e.stopPropagation(),
+                        },
+                        ...buildReactionPickerContents(pickerCtx),
+                      )
+                    : null,
+                ),
+              );
+            }
+
+            if (activePickerContext) {
+              activeReactionSheetNode = h(
+                'div',
+                {
+                  className: 'reaction-sheet-backdrop reaction-sheet-mobile',
+                  'data-key': 'reaction-sheet-backdrop',
+                  onClick: () => {
+                    state.reactionPickerMsgId = null;
+                    render();
+                  },
+                },
+                h(
+                  'div',
+                  {
+                    className: 'reaction-sheet',
+                    role: 'dialog',
+                    'aria-modal': 'true',
+                    'aria-label': 'Message reactions and actions',
+                    onClick: (e) => e.stopPropagation(),
+                  },
+                  h('div', { className: 'reaction-sheet-handle', 'aria-hidden': 'true' }),
+                  ...buildReactionPickerContents(activePickerContext),
                 ),
               );
             }
@@ -8634,7 +8969,7 @@ Minimum version required to store current data is: `+i+`.
               { className: 'chat-column' },
               h(
                 'header',
-                { className: 'chat-header' },
+                { className: 'chat-header', 'data-key': 'chat-header' },
                 h(
                   'div',
                   { className: 'chat-header-left' },
@@ -8864,10 +9199,11 @@ Minimum version required to store current data is: `+i+`.
                     : null,
                 ),
               ),
-              h('div', { id: 'messages-scroll', className: 'messages-scroll' }, msgInner),
+              h('div', { id: 'messages-scroll', className: 'messages-scroll', 'data-key': 'messages-scroll' }, msgInner),
+              activeReactionSheetNode,
               h(
                 'div',
-                { className: 'composer-bar' },
+                { className: 'composer-bar', 'data-key': 'composer-bar' },
                 state.jumpNotice ? h('p', { className: 'composer-jump-notice', role: 'status', text: state.jumpNotice }) : null,
                 state.sendError ? h('p', { className: 'composer-err', role: 'alert', text: state.sendError }) : null,
                 !isGroup && dmBlock.blocked
