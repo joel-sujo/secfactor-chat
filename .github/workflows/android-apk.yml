@@ -1,0 +1,85 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Build secfactor-chat.apk
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies and build web bundle
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      - name: Sync web bundle to Android assets
+        run: |
+          rm -rf android/app/src/main/assets
+          mkdir -p android/app/src/main/assets
+          cp -R dist/. android/app/src/main/assets/
+          cp firebase-applet-config.json android/app/src/main/assets/firebase-applet-config.json
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK Platform 35 and Build Tools
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Compile Debug APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon
+
+      - name: Copy APK to root and print debug SHA-1
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk secfactor-chat.apk
+          ls -lh secfactor-chat.apk
+          echo "## secfactor-chat Android APK Built" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Output: \`secfactor-chat.apk\` (download from workflow artifacts below)" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "$HOME/.android/debug.keystore" ]; then
+            SHA_LINE=$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep "SHA1:" | head -n 1 || true)
+            echo "$SHA_LINE"
+            if [ -n "$SHA_LINE" ]; then
+              echo "- Debug Keystore $SHA_LINE" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+
+      - name: Upload secfactor-chat.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: secfactor-chat-apk
+          path: secfactor-chat.apk
+          if-no-files-found: error
+          retention-days: 30

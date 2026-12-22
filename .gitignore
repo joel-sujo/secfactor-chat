@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/
+secfactor-chat.apk
+

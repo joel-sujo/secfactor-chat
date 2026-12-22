@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="canvas">#0A0F0E</color>
+    <color name="surface">#101716</color>
+    <color name="accent">#17846C</color>
+    <color name="accent_ink">#7BD4BF</color>
+</resources>

@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>secfactor-chat — End-to-End Encrypted Messaging</title>
     <meta
       name="description"
@@ -1466,6 +1466,7 @@ Minimum version required to store current data is: `+i+`.
         GoogleAuthProvider,
         deleteUser,
         getAuth,
+        signInWithCredential,
         signInWithPopup,
         signOut as firebaseSignOut,
       } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
@@ -1506,12 +1507,14 @@ Minimum version required to store current data is: `+i+`.
       let db = null;
       let auth = null;
       let firebaseInitError = '';
+      let firebaseConfigCache = null;
       const firebaseReady = (async () => {
         try {
           const cfg = await fetch('./firebase-applet-config.json').then((r) => {
             if (!r.ok) throw new Error(`Missing firebase-applet-config.json (${r.status})`);
             return r.json();
           });
+          firebaseConfigCache = cfg;
           const app = initializeApp(cfg);
           // CRITICAL: Always pass cfg.firestoreDatabaseId explicitly.
           db = getFirestore(app, cfg.firestoreDatabaseId);
@@ -2299,17 +2302,87 @@ Minimum version required to store current data is: `+i+`.
         return new Date().toISOString();
       }
 
+      const androidFileSavePending = new Map();
+      let androidFileSaveSeq = 0;
+      window.__onAndroidFileSaveResult = (reqId, saved, errMsg) => {
+        const entry = androidFileSavePending.get(String(reqId));
+        if (!entry) return;
+        androidFileSavePending.delete(String(reqId));
+        if (errMsg) {
+          console.warn('Android file save notice:', errMsg);
+        }
+        entry.resolve(Boolean(saved));
+      };
+
+      const androidGooglePending = new Map();
+      let androidGoogleSeq = 0;
+      window.__onAndroidGoogleSignInResult = (reqId, idToken, errMsg) => {
+        const entry = androidGooglePending.get(String(reqId));
+        if (!entry) return;
+        androidGooglePending.delete(String(reqId));
+        if (idToken) {
+          entry.resolve(idToken);
+        } else {
+          const err = new Error(errMsg || 'Google sign-in popup was closed before completing.');
+          if (String(errMsg || '').toLowerCase().includes('cancel')) {
+            err.code = 'CANCELLED';
+          }
+          entry.reject(err);
+        }
+      };
+
+      async function copyTextSafe(text) {
+        if (
+          typeof window !== 'undefined' &&
+          window.AndroidBridge &&
+          typeof window.AndroidBridge.copyText === 'function'
+        ) {
+          const ok = window.AndroidBridge.copyText(String(text || ''));
+          if (ok) return;
+        }
+        await navigator.clipboard.writeText(String(text || ''));
+      }
+
       function downloadKeyFile(username, key10k) {
         const safe = normalizeUsername(username).replace(/[^a-z0-9_.-]/g, '') || 'account';
+        const filename = `${safe}-secfactor-chat-private-key.txt`;
+        if (
+          typeof window !== 'undefined' &&
+          window.AndroidBridge &&
+          typeof window.AndroidBridge.saveTextFile === 'function'
+        ) {
+          const reqId = String(++androidFileSaveSeq);
+          return new Promise((resolve) => {
+            const timer = setTimeout(() => {
+              androidFileSavePending.delete(reqId);
+              resolve(false);
+            }, 120000);
+            androidFileSavePending.set(reqId, {
+              resolve: (ok) => {
+                clearTimeout(timer);
+                resolve(ok);
+              },
+            });
+            try {
+              window.AndroidBridge.saveTextFile(reqId, filename, String(key10k || ''));
+            } catch (err) {
+              clearTimeout(timer);
+              androidFileSavePending.delete(reqId);
+              console.error('Android saveTextFile failed:', err);
+              resolve(false);
+            }
+          });
+        }
         const blob = new Blob([key10k], { type: 'text/plain;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `${safe}-secfactor-chat-private-key.txt`;
+        a.download = filename;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
         setTimeout(() => URL.revokeObjectURL(url), 1000);
+        return Promise.resolve(true);
       }
 
       // ---------- Firebase Firestore Data Helpers ----------
@@ -3401,28 +3474,61 @@ Minimum version required to store current data is: `+i+`.
 
         async signInWithGoogle() {
           const authInstance = auth || (await ensureAuth());
-          const provider = new GoogleAuthProvider();
-          provider.setCustomParameters({ prompt: 'select_account' });
           let cred;
-          try {
-            cred = await signInWithPopup(authInstance, provider);
-          } catch (err) {
-            const code = (err && err.code) || '';
-            if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-              const cancelErr = new Error('Google sign-in popup was closed before completing.');
-              cancelErr.code = 'CANCELLED';
-              throw cancelErr;
+          if (
+            typeof window !== 'undefined' &&
+            window.AndroidBridge &&
+            typeof window.AndroidBridge.requestGoogleIdToken === 'function'
+          ) {
+            const clientId = (firebaseConfigCache && firebaseConfigCache.oAuthClientId) || '';
+            const reqId = String(++androidGoogleSeq);
+            const idToken = await new Promise((resolve, reject) => {
+              const timer = setTimeout(() => {
+                androidGooglePending.delete(reqId);
+                reject(new Error('Google sign-in timed out. Please try again.'));
+              }, 120000);
+              androidGooglePending.set(reqId, {
+                resolve: (tok) => {
+                  clearTimeout(timer);
+                  resolve(tok);
+                },
+                reject: (err) => {
+                  clearTimeout(timer);
+                  reject(err);
+                },
+              });
+              try {
+                window.AndroidBridge.requestGoogleIdToken(reqId, clientId);
+              } catch (err) {
+                clearTimeout(timer);
+                androidGooglePending.delete(reqId);
+                reject(err);
+              }
+            });
+            cred = await signInWithCredential(authInstance, GoogleAuthProvider.credential(idToken));
+          } else {
+            const provider = new GoogleAuthProvider();
+            provider.setCustomParameters({ prompt: 'select_account' });
+            try {
+              cred = await signInWithPopup(authInstance, provider);
+            } catch (err) {
+              const code = (err && err.code) || '';
+              if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+                const cancelErr = new Error('Google sign-in popup was closed before completing.');
+                cancelErr.code = 'CANCELLED';
+                throw cancelErr;
+              }
+              if (code === 'auth/popup-blocked') {
+                throw new Error('Popup was blocked by your browser. Allow popups for this site and try again.');
+              }
+              if (code === 'auth/unauthorized-domain') {
+                throw new Error('This domain is not yet authorized for Google Sign-In in Firebase Authentication settings.');
+              }
+              if (code === 'auth/operation-not-allowed') {
+                throw new Error('Google Sign-In is not enabled in Firebase Authentication yet.');
+              }
+              throw new Error((err && err.message) || 'Google sign-in failed. Please try again.');
             }
-            if (code === 'auth/popup-blocked') {
-              throw new Error('Popup was blocked by your browser. Allow popups for this site and try again.');
-            }
-            if (code === 'auth/unauthorized-domain') {
-              throw new Error('This domain is not yet authorized for Google Sign-In in Firebase Authentication settings.');
-            }
-            if (code === 'auth/operation-not-allowed') {
-              throw new Error('Google Sign-In is not enabled in Firebase Authentication yet.');
-            }
-            throw new Error((err && err.message) || 'Google sign-in failed. Please try again.');
           }
 
           const gUser = cred && cred.user;
@@ -6844,7 +6950,7 @@ Minimum version required to store current data is: `+i+`.
                           className: 'link-btn',
                           onClick: async () => {
                             try {
-                              await navigator.clipboard.writeText(key);
+                              await copyTextSafe(key);
                               state.copiedKey = true;
                               render();
                               setTimeout(() => { state.copiedKey = false; render(); }, 1800);
@@ -6875,10 +6981,12 @@ Minimum version required to store current data is: `+i+`.
                     type: 'button',
                     className: `btn btn-full ${state.downloaded ? 'btn-soft' : 'btn-primary'}`,
                     style: 'margin-top:20px;',
-                    onClick: () => {
-                      downloadKeyFile(uname, key);
-                      state.downloaded = true;
-                      render();
+                    onClick: async () => {
+                      const saved = await downloadKeyFile(uname, key);
+                      if (saved) {
+                        state.downloaded = true;
+                        render();
+                      }
                     },
                   },
                   iconEl(state.downloaded ? 'check' : 'download'),
@@ -7494,6 +7602,17 @@ Minimum version required to store current data is: `+i+`.
             h(
               'div',
               { className: 'footer-actions' },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'icon-btn',
+                  title: 'Lock session',
+                  'aria-label': 'Lock session',
+                  onClick: () => lockInactiveSession('Session locked. Unlock with your key or Google account to continue.'),
+                },
+                iconEl('lock'),
+              ),
               h(
                 'button',
                 {
@@ -8618,7 +8737,7 @@ Minimum version required to store current data is: `+i+`.
                 text: state.copiedField === label ? 'Copied' : 'Copy',
                 onClick: async () => {
                   try {
-                    await navigator.clipboard.writeText(val);
+                    await copyTextSafe(val);
                     state.copiedField = label;
                     render();
                     setTimeout(() => { state.copiedField = null; render(); }, 1600);
@@ -9317,7 +9436,7 @@ Minimum version required to store current data is: `+i+`.
                                 text: state.settingsCopiedKey ? 'Copied' : 'Copy',
                                 onClick: async () => {
                                   try {
-                                    await navigator.clipboard.writeText(state.settingsGenKey);
+                                    await copyTextSafe(state.settingsGenKey);
                                     state.settingsCopiedKey = true;
                                     render();
                                     syncSettingsTimer();
@@ -9348,11 +9467,13 @@ Minimum version required to store current data is: `+i+`.
                               type: 'button',
                               className: 'btn btn-secondary',
                               style: 'width:100%;margin-top:12px;',
-                              onClick: () => {
-                                downloadKeyFile(state.user.username, state.settingsGenKey);
-                                state.settingsDownloaded = true;
-                                render();
-                                syncSettingsTimer();
+                              onClick: async () => {
+                                const saved = await downloadKeyFile(state.user.username, state.settingsGenKey);
+                                if (saved) {
+                                  state.settingsDownloaded = true;
+                                  render();
+                                  syncSettingsTimer();
+                                }
                               },
                             },
                             iconEl(state.settingsDownloaded ? 'checkCircle' : 'download'),
@@ -9516,7 +9637,7 @@ Minimum version required to store current data is: `+i+`.
                                         className: 'tfa-copy-btn',
                                         onClick: async () => {
                                           try {
-                                            await navigator.clipboard.writeText(state.settingsTfaActiveSecret);
+                                            await copyTextSafe(state.settingsTfaActiveSecret);
                                             state.settingsTfaCopied = true;
                                             render();
                                             setTimeout(() => { state.settingsTfaCopied = false; if (state.settingsOpen) render(); }, 1600);
@@ -9657,7 +9778,7 @@ Minimum version required to store current data is: `+i+`.
                                     className: 'tfa-copy-btn',
                                     onClick: async () => {
                                       try {
-                                        await navigator.clipboard.writeText(state.settingsTfaTempSecret);
+                                        await copyTextSafe(state.settingsTfaTempSecret);
                                         state.settingsTfaCopied = true;
                                         render();
                                         setTimeout(() => { state.settingsTfaCopied = false; if (state.settingsOpen) render(); }, 1600);
@@ -11562,40 +11683,88 @@ Minimum version required to store current data is: `+i+`.
         }
       }
 
+      function dismissTopUiLayer(includeMobileChatBack) {
+        if (state.chatMenuOpen) {
+          state.chatMenuOpen = false;
+          render();
+          return true;
+        }
+        if (state.dmBlockConfirmOpen) {
+          if (!state.dmBlocking) {
+            state.dmBlockConfirmOpen = false;
+            state.dmBlockConfirmConvId = null;
+            state.dmBlockError = '';
+            render();
+          }
+          return true;
+        }
+        if (state.msgDetailsId) {
+          state.msgDetailsId = null;
+          state.msgDetailsError = '';
+          render();
+          return true;
+        }
+        if (state.groupSettingsOpen) {
+          closeGroupSettingsModal();
+          return true;
+        }
+        if (state.groupMembersOpen) {
+          closeGroupMembersModal();
+          return true;
+        }
+        if (state.settingsOpen) {
+          closeSettingsModal();
+          return true;
+        }
+        if (state.newChatOpen) {
+          state.newChatOpen = false;
+          render();
+          return true;
+        }
+        if (state.reactionPickerMsgId) {
+          state.reactionPickerMsgId = null;
+          render();
+          return true;
+        }
+        if (state.replyTo) {
+          state.replyTo = null;
+          render();
+          const c = document.getElementById('composer-input');
+          if (c) c.focus();
+          return true;
+        }
+        if (includeMobileChatBack && state.securityOpen) {
+          state.securityOpen = false;
+          render();
+          return true;
+        }
+        if (includeMobileChatBack && !state.locked && state.user && state.activeConvId) {
+          if (unsubMessages) {
+            unsubMessages();
+            unsubMessages = null;
+          }
+          state.activeConvId = null;
+          state.messages = [];
+          state.chatMenuOpen = false;
+          state.securityOpen = false;
+          render();
+          return true;
+        }
+        return false;
+      }
+
+      window.__handleAndroidBack = () => dismissTopUiLayer(true);
+      window.__lockForAndroidLifecycle = (reason) => {
+        if (state.user && !state.locked) {
+          lockInactiveSession(reason || 'App locked — unlock with your key or Google account to continue.');
+          return true;
+        }
+        return false;
+      };
+
       window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-          if (state.chatMenuOpen) {
-            state.chatMenuOpen = false;
-            render();
-          } else if (state.dmBlockConfirmOpen) {
-            if (!state.dmBlocking) {
-              state.dmBlockConfirmOpen = false;
-              state.dmBlockConfirmConvId = null;
-              state.dmBlockError = '';
-              render();
-            }
-          } else if (state.msgDetailsId) {
-            state.msgDetailsId = null;
-            state.msgDetailsError = '';
-            render();
-          } else if (state.groupSettingsOpen) {
-            closeGroupSettingsModal();
-          } else if (state.groupMembersOpen) {
-            closeGroupMembersModal();
-          } else if (state.settingsOpen) {
-            closeSettingsModal();
-          } else if (state.newChatOpen) {
-            state.newChatOpen = false;
-            render();
-          } else if (state.reactionPickerMsgId) {
-            state.reactionPickerMsgId = null;
-            render();
-          } else if (state.replyTo) {
-            state.replyTo = null;
-            render();
-            const c = document.getElementById('composer-input');
-            if (c) c.focus();
-          }
+          dismissTopUiLayer(false);
         }
       });
 
