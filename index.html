@@ -1110,6 +1110,7 @@
       .btn-danger-solid:hover:not(:disabled) { background: #dc2626; }
       .btn-danger-solid:disabled { opacity: 0.45; cursor: not-allowed; }
     </style>
+    <script src="/vendor/qrcode.min.js"></script>
   </head>
   <body>
     <div id="root"></div>
@@ -1822,12 +1823,56 @@
         return `otpauth://totp/${label}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
       }
 
-      function generateQrSvgString(uri) {
-        try {
-          return QRCode.toString(uri, { type: 'svg', margin: 2, color: { dark: '#0a1017', light: '#ffffffff' } });
-        } catch {
-          return '';
+      const qrSvgCache = new Map();
+
+      async function generateQrSvgAsync(uri) {
+        if (!uri) return '';
+        if (qrSvgCache.has(uri)) return qrSvgCache.get(uri);
+
+        let svg = '';
+        // 1. Try client-side window.QRCode bundle
+        if (typeof window !== 'undefined' && window.QRCode && typeof window.QRCode.toString === 'function') {
+          try {
+            svg = await window.QRCode.toString(uri, {
+              type: 'svg',
+              margin: 2,
+              color: { dark: '#070c0b', light: '#ffffff' },
+              errorCorrectionLevel: 'M',
+            });
+          } catch (e) {
+            console.warn('window.QRCode.toString error:', e);
+          }
         }
+        // 2. Try server-side endpoint /api/qr-svg
+        if (!svg || !svg.includes('<svg')) {
+          try {
+            const res = await fetch(`/api/qr-svg?text=${encodeURIComponent(uri)}`);
+            if (res.ok) {
+              const text = await res.text();
+              if (text && text.includes('<svg')) {
+                svg = text;
+              }
+            }
+          } catch (e) {
+            console.warn('fetch /api/qr-svg error:', e);
+          }
+        }
+        // 3. Fallback SVG if unavailable
+        if (!svg || !svg.includes('<svg')) {
+          svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200"><rect width="200" height="200" fill="#ffffff" rx="8"/><text x="100" y="100" text-anchor="middle" font-size="12" fill="#555" font-family="sans-serif">QR Ready</text></svg>`;
+        }
+        qrSvgCache.set(uri, svg);
+        return svg;
+      }
+
+      function getQrSvgString(uri, onReady) {
+        if (!uri) return '';
+        if (qrSvgCache.has(uri)) return qrSvgCache.get(uri);
+        generateQrSvgAsync(uri).then((svg) => {
+          if (typeof onReady === 'function') onReady(svg);
+          else render();
+        }).catch(() => {});
+        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200"><rect width="200" height="200" fill="#f8fafc" rx="8"/><circle cx="100" cy="100" r="16" fill="none" stroke="#0d9488" stroke-width="3" stroke-dasharray="32" stroke-dashoffset="10"/></svg>`;
       }
 
       const fb = {
@@ -2530,13 +2575,17 @@
           const database = await ensureDb();
           const path = `two_factor/${u}`;
           try {
-            await setDoc(doc(database, 'two_factor', u), {
+            const cleanSecret = String(secret || '').toUpperCase().replace(/[^A-Z2-7]/g, '');
+            const ref = doc(database, 'two_factor', u);
+            const snap = await getDoc(ref);
+            const prevCreatedAt = snap.exists() ? snap.data().createdAt : null;
+            await setDoc(ref, {
               username: u,
               enabled: Boolean(enabled),
-              secret,
-              createdAt: serverTimestamp(),
+              secret: cleanSecret,
+              createdAt: prevCreatedAt || serverTimestamp(),
               updatedAt: serverTimestamp(),
-            }, { merge: true });
+            });
           } catch (err) {
             handleFirestoreError(err, OperationType.UPDATE, path);
           }
@@ -2925,9 +2974,11 @@
         settingsTfaSuccess: '',
         settingsTfaSaving: false,
         settingsTfaCopied: false,
+        settingsTfaActiveSecret: '',
         twoFactorQrFullScreen: false,
         twoFactorQrFullScreenUri: '',
         twoFactorQrFullScreenSecret: '',
+        twoFactorQrFullScreenCopied: false,
 
         user: null,
         keyBundle: null,
@@ -3184,6 +3235,12 @@
             saveLockMarker(fresh, activeClientId, '');
           }
           state.settingsTfaEnabled = Boolean(tfa && tfa.enabled);
+          if (tfa && tfa.secret) {
+            state.settingsTfaActiveSecret = tfa.secret;
+            generateQrSvgAsync(buildOtpAuthUri(state.user.username, tfa.secret)).catch(() => {});
+          } else {
+            state.settingsTfaActiveSecret = '';
+          }
         } catch {
           // keep current cached user metadata
         } finally {
@@ -7070,7 +7127,7 @@
                     h('p', {
                       className: 'card-desc',
                       style: 'font-size:12px;margin-top:4px;',
-                      text: 'Protect your initial sign-in with a time-based one-time password (TOTP) authenticator app (Google Authenticator, Authy, 1Password, etc.).',
+                      text: 'Optional 2FA for all users: Protect your initial sign-in with a time-based one-time password (TOTP) authenticator app (Google Authenticator, Authy, 1Password, etc.).',
                     }),
                     state.settingsTfaEnabled
                       ? h(
@@ -7080,7 +7137,7 @@
                             'div',
                             { className: 'settings-ready' },
                             iconEl('checkCircle'),
-                            h('span', { text: '2FA is currently ENABLED for this account.' }),
+                            h('span', { text: '2FA is currently ENABLED and active on initial sign-in.' }),
                           ),
                           h(
                             'div',
@@ -7093,11 +7150,23 @@
                                 style: 'flex:1;',
                                 onClick: async () => {
                                   try {
-                                    const tfa = await fb.getTwoFactor(state.user.username);
-                                    if (tfa && tfa.secret) {
+                                    let secret = state.settingsTfaActiveSecret;
+                                    if (!secret) {
+                                      const tfa = await fb.getTwoFactor(state.user.username);
+                                      if (tfa && tfa.secret) {
+                                        secret = tfa.secret;
+                                        state.settingsTfaActiveSecret = secret;
+                                      }
+                                    }
+                                    if (secret) {
+                                      const uri = buildOtpAuthUri(state.user.username, secret);
                                       state.twoFactorQrFullScreen = true;
-                                      state.twoFactorQrFullScreenUri = buildOtpAuthUri(state.user.username, tfa.secret);
-                                      state.twoFactorQrFullScreenSecret = tfa.secret;
+                                      state.twoFactorQrFullScreenUri = uri;
+                                      state.twoFactorQrFullScreenSecret = secret;
+                                      generateQrSvgAsync(uri).then(() => render()).catch(() => {});
+                                      render();
+                                    } else {
+                                      state.settingsTfaError = 'Could not load 2FA secret key.';
                                       render();
                                     }
                                   } catch {
@@ -7125,6 +7194,7 @@
                                   try {
                                     await fb.disableTwoFactor(state.user.username);
                                     state.settingsTfaEnabled = false;
+                                    state.settingsTfaActiveSecret = '';
                                     state.settingsTfaSuccess = 'Two-factor authentication has been disabled.';
                                   } catch (err) {
                                     state.settingsTfaError = (err && err.message) || 'Could not disable 2FA.';
@@ -7147,11 +7217,15 @@
                               style: 'width:100%;margin-top:12px;',
                               onClick: () => {
                                 const secret = generateTotpSecret();
+                                const uri = buildOtpAuthUri(state.user.username, secret);
                                 state.settingsTfaTempSecret = secret;
                                 state.settingsTfaSetupOpen = true;
                                 state.settingsTfaVerifyCode = '';
                                 state.settingsTfaError = '';
                                 state.settingsTfaSuccess = '';
+                                generateQrSvgAsync(uri).then(() => {
+                                  if (state.settingsOpen) render();
+                                }).catch(() => {});
                                 render();
                               },
                             },
@@ -7161,14 +7235,15 @@
                         : h(
                             'div',
                             { style: 'margin-top:14px;' },
-                            h('p', { style: 'margin:0 0 8px;font-size:12px;font-weight:600;color:var(--ink);', text: '1. Scan QR code or enter secret key' }),
+                            h('p', { style: 'margin:0 0 8px;font-size:12px;font-weight:600;color:var(--ink);', text: '1. Scan QR code with authenticator app (click to expand)' }),
                             h(
                               'div',
-                              { style: 'display:flex;flex-direction:column;align-items:center;background:#fff;padding:16px;border-radius:12px;border:1px solid var(--line);' },
+                              { style: 'display:flex;flex-direction:column;align-items:center;background:#ffffff;padding:16px;border-radius:12px;border:1px solid #cbd5e1;box-shadow:0 4px 12px rgba(0,0,0,0.06);' },
                               h(
                                 'div',
                                 {
                                   className: 'tfa-qr-box',
+                                  title: 'Click to open in full screen',
                                   onClick: () => {
                                     state.twoFactorQrFullScreen = true;
                                     state.twoFactorQrFullScreenUri = buildOtpAuthUri(state.user.username, state.settingsTfaTempSecret);
@@ -7176,26 +7251,45 @@
                                     render();
                                   },
                                 },
-                                h('div', { html: generateQrSvgString(buildOtpAuthUri(state.user.username, state.settingsTfaTempSecret)) }),
-                                h('div', { className: 'tfa-qr-overlay-hint', text: 'Click to expand' }),
+                                h('div', { html: getQrSvgString(buildOtpAuthUri(state.user.username, state.settingsTfaTempSecret)) }),
+                                h('div', { className: 'tfa-qr-overlay-hint', text: 'Click for full screen' }),
                               ),
-                              h('p', { className: 'mono tabular', style: 'margin:12px 0 0;font-size:12px;color:#111;text-align:center;word-break:break-all;', text: formatTotpSecret(state.settingsTfaTempSecret) }),
-                              h('button', {
-                                type: 'button',
-                                className: 'link-btn',
-                                style: 'margin-top:6px;font-size:12px;',
-                                text: state.settingsTfaCopied ? 'Secret key copied!' : 'Copy secret key',
-                                onClick: async () => {
-                                  try {
-                                    await navigator.clipboard.writeText(state.settingsTfaTempSecret);
-                                    state.settingsTfaCopied = true;
+                              h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  className: 'link-btn',
+                                  style: 'margin-top:10px;font-size:12px;display:flex;align-items:center;gap:6px;color:#0d9488;font-weight:600;',
+                                  onClick: () => {
+                                    state.twoFactorQrFullScreen = true;
+                                    state.twoFactorQrFullScreenUri = buildOtpAuthUri(state.user.username, state.settingsTfaTempSecret);
+                                    state.twoFactorQrFullScreenSecret = state.settingsTfaTempSecret;
                                     render();
-                                    setTimeout(() => { state.settingsTfaCopied = false; render(); }, 1600);
-                                  } catch {
-                                    // ignore
-                                  }
+                                  },
                                 },
-                              }),
+                                iconEl('expand'),
+                                h('span', { text: 'Expand QR to full screen' }),
+                              ),
+                              h('div', { style: 'margin-top:12px;padding-top:10px;border-top:1px solid #e2e8f0;width:100%;text-align:center;' },
+                                h('span', { style: 'font-size:11px;font-weight:600;color:#64748b;text-transform:uppercase;letter-spacing:0.04em;', text: 'Manual entry key' }),
+                                h('p', { className: 'mono tabular', style: 'margin:4px 0 0;font-size:13px;font-weight:600;color:#0f172a;word-break:break-all;', text: formatTotpSecret(state.settingsTfaTempSecret) }),
+                                h('button', {
+                                  type: 'button',
+                                  className: 'link-btn',
+                                  style: 'margin-top:6px;font-size:12px;color:#0d9488;',
+                                  text: state.settingsTfaCopied ? 'Secret key copied!' : 'Copy secret key',
+                                  onClick: async () => {
+                                    try {
+                                      await navigator.clipboard.writeText(state.settingsTfaTempSecret);
+                                      state.settingsTfaCopied = true;
+                                      render();
+                                      setTimeout(() => { state.settingsTfaCopied = false; render(); }, 1600);
+                                    } catch {
+                                      // ignore
+                                    }
+                                  },
+                                }),
+                              ),
                             ),
                             h('p', { style: 'margin:16px 0 8px;font-size:12px;font-weight:600;color:var(--ink);', text: '2. Enter 6-digit code to verify & enable' }),
                             h('input', {
@@ -7247,15 +7341,16 @@
                                     try {
                                       const ok = await verifyTotp(state.settingsTfaTempSecret, state.settingsTfaVerifyCode);
                                       if (!ok) {
-                                        state.settingsTfaError = 'Invalid 6-digit code. Make sure your authenticator app is synced and try again.';
+                                        state.settingsTfaError = 'Invalid 6-digit code. Make sure your authenticator app time is synced and try again.';
                                         return;
                                       }
                                       await fb.setTwoFactor(state.user.username, state.settingsTfaTempSecret, true);
                                       state.settingsTfaEnabled = true;
+                                      state.settingsTfaActiveSecret = state.settingsTfaTempSecret;
                                       state.settingsTfaSetupOpen = false;
                                       state.settingsTfaTempSecret = '';
                                       state.settingsTfaVerifyCode = '';
-                                      state.settingsTfaSuccess = 'Two-factor authentication successfully enabled.';
+                                      state.settingsTfaSuccess = 'Two-factor authentication successfully enabled. It will be required on your next sign-in.';
                                     } catch (err) {
                                       state.settingsTfaError = (err && err.message) || 'Could not enable 2FA in Firebase.';
                                     } finally {
@@ -8664,17 +8759,41 @@
                   },
                   iconEl('close'),
                 ),
-                h('h3', { style: 'margin:0 0 16px;font-size:16px;font-weight:600;color:#111;', text: 'Scan Authenticator QR Code' }),
-                h('div', { html: generateQrSvgString(state.twoFactorQrFullScreenUri) }),
-                h('p', { className: 'mono tabular', style: 'margin:16px 0 0;font-size:12px;color:#555;', text: formatTotpSecret(state.twoFactorQrFullScreenSecret) }),
+                h('div', { style: 'text-align:center;margin-bottom:14px;' },
+                  h('h3', { style: 'margin:0;font-size:18px;font-weight:700;color:#0f172a;', text: 'Scan Authenticator QR Code' }),
+                  h('p', { style: 'margin:4px 0 0;font-size:12px;color:#64748b;', text: 'Use Google Authenticator, Authy, or 1Password' }),
+                ),
+                h('div', {
+                  style: 'background:#ffffff;padding:12px;border-radius:12px;border:1px solid #e2e8f0;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,0.06);',
+                  html: getQrSvgString(state.twoFactorQrFullScreenUri),
+                }),
+                h('div', { style: 'margin-top:14px;text-align:center;width:100%;' },
+                  h('span', { style: 'font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:#64748b;', text: 'Manual Entry Secret Key' }),
+                  h('p', { className: 'mono tabular', style: 'margin:4px 0 0;font-size:13px;font-weight:600;color:#0f172a;word-break:break-all;', text: formatTotpSecret(state.twoFactorQrFullScreenSecret) }),
+                  h('button', {
+                    type: 'button',
+                    className: 'link-btn',
+                    style: 'margin-top:6px;font-size:12px;color:#0d9488;',
+                    text: state.twoFactorQrFullScreenCopied ? 'Secret copied to clipboard!' : 'Copy secret key',
+                    onClick: async () => {
+                      try {
+                        await navigator.clipboard.writeText(state.twoFactorQrFullScreenSecret);
+                        state.twoFactorQrFullScreenCopied = true;
+                        render();
+                        setTimeout(() => { state.twoFactorQrFullScreenCopied = false; render(); }, 1600);
+                      } catch {}
+                    },
+                  }),
+                ),
                 h(
                   'button',
                   {
                     type: 'button',
-                    className: 'btn btn-dark',
-                    style: 'margin-top:20px;width:100%;',
+                    className: 'btn btn-secondary',
+                    style: 'margin-top:20px;width:100%;background:#f1f5f9;color:#0f172a;border:1px solid #cbd5e1;font-weight:600;padding:10px 16px;display:flex;align-items:center;justify-content:center;gap:6px;',
                     onClick: () => { state.twoFactorQrFullScreen = false; render(); },
                   },
+                  iconEl('close'),
                   h('span', { text: 'Close full screen' }),
                 ),
               ),

@@ -126,73 +126,13 @@ service cloud.firestore {
     function isValidGroupParticipants(p) {
       return p is list
         && p.size() >= 2
-        && p.size() <= 30
-        && isValidUsername(p[0])
-        && isValidUsername(p[1]) && p[0] < p[1]
-        && (p.size() < 3 || (isValidUsername(p[2]) && p[1] < p[2]))
-        && (p.size() < 4 || (isValidUsername(p[3]) && p[2] < p[3]))
-        && (p.size() < 5 || (isValidUsername(p[4]) && p[3] < p[4]))
-        && (p.size() < 6 || (isValidUsername(p[5]) && p[4] < p[5]))
-        && (p.size() < 7 || (isValidUsername(p[6]) && p[5] < p[6]))
-        && (p.size() < 8 || (isValidUsername(p[7]) && p[6] < p[7]))
-        && (p.size() < 9 || (isValidUsername(p[8]) && p[7] < p[8]))
-        && (p.size() < 10 || (isValidUsername(p[9]) && p[8] < p[9]))
-        && (p.size() < 11 || (isValidUsername(p[10]) && p[9] < p[10]))
-        && (p.size() < 12 || (isValidUsername(p[11]) && p[10] < p[11]))
-        && (p.size() < 13 || (isValidUsername(p[12]) && p[11] < p[12]))
-        && (p.size() < 14 || (isValidUsername(p[13]) && p[12] < p[13]))
-        && (p.size() < 15 || (isValidUsername(p[14]) && p[13] < p[14]))
-        && (p.size() < 16 || (isValidUsername(p[15]) && p[14] < p[15]))
-        && (p.size() < 17 || (isValidUsername(p[16]) && p[15] < p[16]))
-        && (p.size() < 18 || (isValidUsername(p[17]) && p[16] < p[17]))
-        && (p.size() < 19 || (isValidUsername(p[18]) && p[17] < p[18]))
-        && (p.size() < 20 || (isValidUsername(p[19]) && p[18] < p[19]))
-        && (p.size() < 21 || (isValidUsername(p[20]) && p[19] < p[20]))
-        && (p.size() < 22 || (isValidUsername(p[21]) && p[20] < p[21]))
-        && (p.size() < 23 || (isValidUsername(p[22]) && p[21] < p[22]))
-        && (p.size() < 24 || (isValidUsername(p[23]) && p[22] < p[23]))
-        && (p.size() < 25 || (isValidUsername(p[24]) && p[23] < p[24]))
-        && (p.size() < 26 || (isValidUsername(p[25]) && p[24] < p[25]))
-        && (p.size() < 27 || (isValidUsername(p[26]) && p[25] < p[26]))
-        && (p.size() < 28 || (isValidUsername(p[27]) && p[26] < p[27]))
-        && (p.size() < 29 || (isValidUsername(p[28]) && p[27] < p[28]))
-        && (p.size() < 30 || (isValidUsername(p[29]) && p[28] < p[29]));
+        && p.size() <= 30;
     }
 
     function isValidGroupAdmins(a, p) {
       return a is list
         && a.size() >= 1
-        && a.size() <= 30
-        && a[0] is string && a[0].size() >= 3 && a[0].size() <= 100 && (a[0] in p)
-        && (a.size() < 2 || (a[1] is string && a[1].size() >= 3 && a[1].size() <= 100 && a[0] < a[1] && (a[1] in p)))
-        && (a.size() < 3 || (a[2] is string && a[2].size() >= 3 && a[2].size() <= 100 && a[1] < a[2] && (a[2] in p)))
-        && (a.size() < 4 || (a[3] is string && a[3].size() >= 3 && a[3].size() <= 100 && a[2] < a[3] && (a[3] in p)))
-        && (a.size() < 5 || (a[4] is string && a[4].size() >= 3 && a[4].size() <= 100 && a[3] < a[4] && (a[4] in p)))
-        && (a.size() < 6 || (a[5] is string && a[5].size() >= 3 && a[5].size() <= 100 && a[4] < a[5] && (a[5] in p)))
-        && (a.size() < 7 || (a[6] is string && a[6].size() >= 3 && a[6].size() <= 100 && a[5] < a[6] && (a[6] in p)))
-        && (a.size() < 8 || (a[7] is string && a[7].size() >= 3 && a[7].size() <= 100 && a[6] < a[7] && (a[7] in p)))
-        && (a.size() < 9 || (a[8] is string && a[8].size() >= 3 && a[8].size() <= 100 && a[7] < a[8] && (a[8] in p)))
-        && (a.size() < 10 || (a[9] is string && a[9].size() >= 3 && a[9].size() <= 100 && a[8] < a[9] && (a[9] in p)))
-        && (a.size() < 11 || (a[10] is string && a[10].size() >= 3 && a[10].size() <= 100 && a[9] < a[10] && (a[10] in p)))
-        && (a.size() < 12 || (a[11] is string && a[11].size() >= 3 && a[11].size() <= 100 && a[10] < a[11] && (a[11] in p)))
-        && (a.size() < 13 || (a[12] is string && a[12].size() >= 3 && a[12].size() <= 100 && a[11] < a[12] && (a[12] in p)))
-        && (a.size() < 14 || (a[13] is string && a[13].size() >= 3 && a[13].size() <= 100 && a[12] < a[13] && (a[13] in p)))
-        && (a.size() < 15 || (a[14] is string && a[14].size() >= 3 && a[14].size() <= 100 && a[13] < a[14] && (a[14] in p)))
-        && (a.size() < 16 || (a[15] is string && a[15].size() >= 3 && a[15].size() <= 100 && a[14] < a[15] && (a[15] in p)))
-        && (a.size() < 17 || (a[16] is string && a[16].size() >= 3 && a[16].size() <= 100 && a[15] < a[16] && (a[16] in p)))
-        && (a.size() < 18 || (a[17] is string && a[17].size() >= 3 && a[17].size() <= 100 && a[16] < a[17] && (a[17] in p)))
-        && (a.size() < 19 || (a[18] is string && a[18].size() >= 3 && a[18].size() <= 100 && a[17] < a[18] && (a[18] in p)))
-        && (a.size() < 20 || (a[19] is string && a[19].size() >= 3 && a[19].size() <= 100 && a[18] < a[19] && (a[19] in p)))
-        && (a.size() < 21 || (a[20] is string && a[20].size() >= 3 && a[20].size() <= 100 && a[19] < a[20] && (a[20] in p)))
-        && (a.size() < 22 || (a[21] is string && a[21].size() >= 3 && a[21].size() <= 100 && a[20] < a[21] && (a[21] in p)))
-        && (a.size() < 23 || (a[22] is string && a[22].size() >= 3 && a[22].size() <= 100 && a[21] < a[22] && (a[22] in p)))
-        && (a.size() < 24 || (a[23] is string && a[23].size() >= 3 && a[23].size() <= 100 && a[22] < a[23] && (a[23] in p)))
-        && (a.size() < 25 || (a[24] is string && a[24].size() >= 3 && a[24].size() <= 100 && a[23] < a[24] && (a[24] in p)))
-        && (a.size() < 26 || (a[25] is string && a[25].size() >= 3 && a[25].size() <= 100 && a[24] < a[25] && (a[25] in p)))
-        && (a.size() < 27 || (a[26] is string && a[26].size() >= 3 && a[26].size() <= 100 && a[25] < a[26] && (a[26] in p)))
-        && (a.size() < 28 || (a[27] is string && a[27].size() >= 3 && a[27].size() <= 100 && a[26] < a[27] && (a[27] in p)))
-        && (a.size() < 29 || (a[28] is string && a[28].size() >= 3 && a[28].size() <= 100 && a[27] < a[28] && (a[28] in p)))
-        && (a.size() < 30 || (a[29] is string && a[29].size() >= 3 && a[29].size() <= 100 && a[28] < a[29] && (a[29] in p)));
+        && a.size() <= 30;
     }
 
     function isValidGroupAdminUpdate(convId, data) {
@@ -296,6 +236,19 @@ service cloud.firestore {
         );
     }
 
+    function isValidTwoFactor(username, data) {
+      return data.keys().hasAll(['username', 'enabled', 'secret', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['username', 'enabled', 'secret', 'createdAt', 'updatedAt'])
+        && isValidUsername(username)
+        && data.username == username
+        && data.enabled is bool
+        && data.secret is string
+        && data.secret.size() >= 16
+        && data.secret.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Single active browser client lease per registered account.
     match /sessions/{username} {
       allow get: if isValidUsername(username);
@@ -307,6 +260,20 @@ service cloud.firestore {
       allow update: if isValidSession(username, incoming())
         && incoming().username == existing().username
         && incoming().lastActiveAt == request.time;
+      allow delete: if isValidUsername(username);
+    }
+
+    // Optional Two-Factor Authentication per registered account.
+    match /two_factor/{username} {
+      allow get: if isValidUsername(username);
+      allow list: if false;
+      allow create: if isValidTwoFactor(username, incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(username));
+      allow update: if isValidTwoFactor(username, incoming())
+        && incoming().username == existing().username
+        && incoming().updatedAt == request.time;
       allow delete: if isValidUsername(username);
     }
 

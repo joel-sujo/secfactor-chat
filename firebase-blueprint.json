@@ -234,6 +234,41 @@
         }
       },
       "required": ["username", "clientId", "createdAt", "lastActiveAt"]
+    },
+    "TwoFactorRecord": {
+      "title": "TwoFactorRecord",
+      "description": "Optional 2FA configuration secret and status for initial sign-in verification.",
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 100,
+          "pattern": "^([a-z0-9][a-z0-9_.-]{2,23}|[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,})$",
+          "description": "Lowercase username or Google email address."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether two-factor authentication is active on initial sign-in."
+        },
+        "secret": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 64,
+          "description": "Base32-encoded TOTP shared secret."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when 2FA was initially configured."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when 2FA was last modified."
+        }
+      },
+      "required": ["username", "enabled", "secret", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -244,6 +279,10 @@
     "/sessions/{username}": {
       "schema": { "$ref": "#/entities/ActiveSession" },
       "description": "Single-active-browser session lock per account with heartbeat lease."
+    },
+    "/two_factor/{username}": {
+      "schema": { "$ref": "#/entities/TwoFactorRecord" },
+      "description": "Optional two-factor authentication setup for initial sign-in."
     },
     "/conversations/{convId}": {
       "schema": { "$ref": "#/entities/Conversation" },

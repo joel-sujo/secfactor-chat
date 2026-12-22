@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import QRCode from 'qrcode';
 import { WebSocket, WebSocketServer } from 'ws';
 
 interface P256PublicJwk {
@@ -689,6 +690,31 @@ app.post('/api/messages', requireAuth, (req: AuthenticatedRequest, res) => {
     return;
   }
   res.status(201).json({ message: result.message });
+});
+
+// Serve static files from public directory (e.g. /vendor/qrcode.min.js)
+app.use(express.static(path.resolve(process.cwd(), 'public')));
+
+// QR code generation endpoint (returns raw SVG)
+app.get('/api/qr-svg', async (req, res) => {
+  const text = typeof req.query.text === 'string' ? req.query.text : '';
+  if (!text || text.length > 2000) {
+    res.status(400).send('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="#f0f0f0"/><text x="100" y="105" text-anchor="middle" font-size="12" fill="#888">Invalid text</text></svg>');
+    return;
+  }
+  try {
+    const svg = await QRCode.toString(text, {
+      type: 'svg',
+      margin: 2,
+      color: { dark: '#000000', light: '#ffffff' },
+      errorCorrectionLevel: 'M',
+    });
+    res.setHeader('Content-Type', 'image/svg+xml');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(svg);
+  } catch (err) {
+    res.status(500).send('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="#f0f0f0"/><text x="100" y="105" text-anchor="middle" font-size="12" fill="#e00">QR Error</text></svg>');
+  }
 });
 
 // Serve the standalone root index.html and public Firebase config directly.
