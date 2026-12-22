@@ -2690,44 +2690,33 @@ Minimum version required to store current data is: `+i+`.
         },
 
         async searchUsers(rawQuery, me) {
-          const database = await ensureDb();
           const qNorm = normalizeUsername((rawQuery || '').replace(/^@+/, ''));
+          if (qNorm.length < 3) return [];
+          const database = await ensureDb();
           const path = 'users';
           try {
             const seen = new Map();
-            if (qNorm) {
-              const prefixQuery = query(
-                collection(database, 'users'),
-                where('username', '>=', qNorm),
-                where('username', '<=', qNorm + '\uf8ff'),
-                orderBy('username'),
-                limit(25),
-              );
-              const snap = await getDocs(prefixQuery);
-              for (const docSnap of snap.docs) {
-                const data = docSnap.data();
-                if (data.username && data.username !== me) {
-                  peerCache.set(data.username, { data, fetchedAt: Date.now() });
-                  seen.set(data.username, data);
-                }
+            const prefixQuery = query(
+              collection(database, 'users'),
+              where('username', '>=', qNorm),
+              where('username', '<=', qNorm + '\uf8ff'),
+              orderBy('username'),
+              limit(25),
+            );
+            const snap = await getDocs(prefixQuery);
+            for (const docSnap of snap.docs) {
+              const data = docSnap.data();
+              if (data.username && data.username !== me) {
+                peerCache.set(data.username, { data, fetchedAt: Date.now() });
+                seen.set(data.username, data);
               }
-              if (isValidActorUsername(qNorm) && qNorm !== me && !seen.has(qNorm)) {
-                const exactSnap = await getDoc(doc(database, 'users', qNorm));
-                if (exactSnap.exists()) {
-                  const data = exactSnap.data();
-                  peerCache.set(data.username, { data, fetchedAt: Date.now() });
-                  seen.set(data.username, data);
-                }
-              }
-            } else {
-              const dirQuery = query(collection(database, 'users'), orderBy('username'), limit(25));
-              const snap = await getDocs(dirQuery);
-              for (const docSnap of snap.docs) {
-                const data = docSnap.data();
-                if (data.username && data.username !== me) {
-                  peerCache.set(data.username, { data, fetchedAt: Date.now() });
-                  seen.set(data.username, data);
-                }
+            }
+            if (isValidActorUsername(qNorm) && qNorm !== me && !seen.has(qNorm)) {
+              const exactSnap = await getDoc(doc(database, 'users', qNorm));
+              if (exactSnap.exists()) {
+                const data = exactSnap.data();
+                peerCache.set(data.username, { data, fetchedAt: Date.now() });
+                seen.set(data.username, data);
               }
             }
             return Array.from(seen.values()).sort((a, b) => a.username.localeCompare(b.username));
@@ -5508,8 +5497,15 @@ Minimum version required to store current data is: `+i+`.
         state.searchQuery = q;
         clearTimeout(searchTimer);
         const mySeq = ++searchSeq;
-        state.searchLoading = true;
         state.searchError = '';
+        const qNorm = normalizeUsername((q || '').replace(/^@+/, ''));
+        if (qNorm.length < 3) {
+          state.searchLoading = false;
+          state.searchResults = [];
+          renderSearchResultsOnly();
+          return;
+        }
+        state.searchLoading = true;
         renderSearchResultsOnly();
         searchTimer = setTimeout(async () => {
           try {
@@ -5533,8 +5529,27 @@ Minimum version required to store current data is: `+i+`.
         const box = document.getElementById('modal-search-results');
         if (!box) return;
         box.textContent = '';
+        const qNorm = normalizeUsername((state.searchQuery || '').replace(/^@+/, ''));
         if (state.searchError) {
           box.appendChild(h('p', { className: 'helper helper-err', text: state.searchError }));
+          return;
+        }
+        if (qNorm.length < 3) {
+          const remaining = 3 - qNorm.length;
+          box.appendChild(
+            h(
+              'div',
+              { className: 'empty-mini' },
+              h('p', {
+                text: qNorm.length === 0
+                  ? 'Enter at least 3 characters to search'
+                  : `Keep typing (${remaining} more character${remaining === 1 ? '' : 's'})`,
+              }),
+              h('span', {
+                text: 'Usernames are looked up only after you enter at least 3 characters.',
+              }),
+            ),
+          );
           return;
         }
         if (state.searchLoading && state.searchResults.length === 0) {
@@ -5547,14 +5562,10 @@ Minimum version required to store current data is: `+i+`.
               'div',
               { className: 'empty-mini' },
               h('p', {
-                text: state.searchQuery.trim()
-                  ? `No users matching "${state.searchQuery.trim()}"`
-                  : 'No other accounts yet',
+                text: `No users matching "${state.searchQuery.trim()}"`,
               }),
               h('span', {
-                text: state.searchQuery.trim()
-                  ? 'Double-check the exact username or email spelling.'
-                  : 'Create another account in another tab or device to start chatting.',
+                text: 'Double-check the exact username or email spelling.',
               }),
             ),
           );
@@ -5899,7 +5910,6 @@ Minimum version required to store current data is: `+i+`.
         state.leavingGroup = false;
         state.groupLeaveError = '';
         render();
-        triggerGroupSettingsSearch('');
       }
 
       function formatGroupAdminError(err) {
@@ -6261,8 +6271,15 @@ Minimum version required to store current data is: `+i+`.
         state.groupSettingsSearch = q;
         clearTimeout(groupSearchTimer);
         const mySeq = ++groupSearchSeq;
-        state.groupSettingsSearching = true;
         state.groupSettingsSearchError = '';
+        const qNorm = normalizeUsername((q || '').replace(/^@+/, ''));
+        if (qNorm.length < 3) {
+          state.groupSettingsSearching = false;
+          state.groupSettingsResults = [];
+          renderGroupSettingsSearchResults();
+          return;
+        }
+        state.groupSettingsSearching = true;
         renderGroupSettingsSearchResults();
         groupSearchTimer = setTimeout(async () => {
           try {
@@ -6286,8 +6303,27 @@ Minimum version required to store current data is: `+i+`.
         const box = targetBox || document.getElementById('group-settings-search-results');
         if (!box) return;
         box.textContent = '';
+        const qNorm = normalizeUsername((state.groupSettingsSearch || '').replace(/^@+/, ''));
         if (state.groupSettingsSearchError) {
           box.appendChild(h('p', { className: 'helper helper-err', text: state.groupSettingsSearchError }));
+          return;
+        }
+        if (qNorm.length < 3) {
+          const remaining = 3 - qNorm.length;
+          box.appendChild(
+            h(
+              'div',
+              { className: 'empty-mini' },
+              h('p', {
+                text: qNorm.length === 0
+                  ? 'Enter at least 3 characters to search'
+                  : `Keep typing (${remaining} more character${remaining === 1 ? '' : 's'})`,
+              }),
+              h('span', {
+                text: 'Usernames are looked up only after you enter at least 3 characters.',
+              }),
+            ),
+          );
           return;
         }
         if (state.groupSettingsSearching && state.groupSettingsResults.length === 0) {
@@ -6302,14 +6338,10 @@ Minimum version required to store current data is: `+i+`.
               'div',
               { className: 'empty-mini' },
               h('p', {
-                text: state.groupSettingsSearch.trim()
-                  ? `No available users matching "${state.groupSettingsSearch.trim()}"`
-                  : 'All listed users are already in this group',
+                text: `No available users matching "${state.groupSettingsSearch.trim()}"`,
               }),
               h('span', {
-                text: state.groupSettingsSearch.trim()
-                  ? 'Try another username or email.'
-                  : 'Search by username or email to add someone new.',
+                text: 'Try another username or email.',
               }),
             ),
           );
@@ -7300,9 +7332,9 @@ Minimum version required to store current data is: `+i+`.
         state.creatingGroup = false;
         state.searchQuery = '';
         state.searchResults = [];
+        state.searchLoading = false;
         state.searchError = '';
         render();
-        triggerUserSearch('');
       }
 
       // ---------- Render Encrypted Chat Workspace ----------
@@ -8797,7 +8829,7 @@ Minimum version required to store current data is: `+i+`.
             type: 'text',
             className: 'input',
             style: 'padding-left:36px;',
-            placeholder: isGroupMode ? 'Search usernames to add...' : 'Search by unique username...',
+            placeholder: isGroupMode ? 'Type 3+ characters to add user...' : 'Type 3+ characters of username...',
             spellcheck: 'false',
             value: state.searchQuery,
             onInput: (e) => triggerUserSearch(e.target.value),
@@ -10462,7 +10494,7 @@ Minimum version required to store current data is: `+i+`.
                   type: 'text',
                   className: 'input',
                   style: 'padding-left:36px;',
-                  placeholder: 'Search usernames or emails to add...',
+                  placeholder: 'Type 3+ characters of username or email...',
                   spellcheck: 'false',
                   value: state.groupSettingsSearch,
                   onInput: (e) => triggerGroupSettingsSearch(e.target.value),
@@ -10865,7 +10897,8 @@ Minimum version required to store current data is: `+i+`.
                         onClick: () => {
                           state.groupSettingsTab = 'add';
                           render();
-                          if (state.groupSettingsResults.length === 0 && !state.groupSettingsSearching) {
+                          const qNorm = normalizeUsername((state.groupSettingsSearch || '').replace(/^@+/, ''));
+                          if (qNorm.length >= 3 && state.groupSettingsResults.length === 0 && !state.groupSettingsSearching) {
                             triggerGroupSettingsSearch(state.groupSettingsSearch);
                           }
                         },
