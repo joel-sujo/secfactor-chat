@@ -123,7 +123,7 @@
         },
         "blockedBy": {
           "type": "array",
-          "description": "Optional array of 0 to 2 usernames who have blocked a 1:1 direct conversation. Never present on group conversations; blocks apply strictly to private DMs."
+          "description": "Optional array of 0 to 1 username who has blocked a 1:1 direct conversation. While one user holds the block, the other user cannot also block. Never present on group conversations."
         },
         "createdAt": {
           "type": "string",

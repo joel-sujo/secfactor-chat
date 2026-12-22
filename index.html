@@ -3123,13 +3123,15 @@ Minimum version required to store current data is: `+i+`.
                 throw new Error('You are not a participant in this chat.');
               }
               const cur = normalizeList(existing.blockedBy).filter((u) => txParticipants.includes(u));
-              if (!cur.includes(actor)) cur.push(actor);
-              nextBlockedBy = cur.sort().slice(0, 2);
+              if (cur.length > 0 && !cur.includes(actor)) {
+                throw new Error('This DM is already blocked by the other user.');
+              }
+              nextBlockedBy = [actor];
               tx.update(convRef, { blockedBy: nextBlockedBy });
             });
             return { blocked: true, blockedBy: nextBlockedBy, sysMsg };
           } catch (err) {
-            if (err && typeof err.message === 'string' && err.message.includes('private')) throw err;
+            if (err && typeof err.message === 'string' && (err.message.includes('private') || err.message.includes('already blocked'))) throw err;
             handleFirestoreError(err, OperationType.UPDATE, path);
           }
         },
@@ -5678,9 +5680,15 @@ Minimum version required to store current data is: `+i+`.
         const actor = normalizeUsername(state.user.username);
         const isUnblock = action === 'unblock';
         const prevBlockedBy = getDirectBlockedBy(conv);
-        const nextBlockedBy = isUnblock
-          ? prevBlockedBy.filter((u) => u !== actor)
-          : Array.from(new Set([...prevBlockedBy, actor])).sort().slice(0, 2);
+        if (!isUnblock && prevBlockedBy.length > 0 && !prevBlockedBy.includes(actor)) {
+          state.dmBlockConfirmOpen = false;
+          state.dmBlockConfirmConvId = null;
+          state.dmBlockError = '';
+          state.sendError = 'This DM is already blocked by the other user.';
+          render();
+          return;
+        }
+        const nextBlockedBy = isUnblock ? [] : [actor];
         const alreadyInTargetState = isUnblock ? !prevBlockedBy.includes(actor) : prevBlockedBy.includes(actor);
         if (alreadyInTargetState) {
           state.dmBlockConfirmOpen = false;
@@ -8378,7 +8386,9 @@ Minimum version required to store current data is: `+i+`.
                             text: state.inspectCiphertext ? 'On' : 'Off',
                           }),
                         ),
-                        h('div', { className: 'chat-menu-sep', role: 'separator' }),
+                        isGroup || !dmBlock.peerBlocked || dmBlock.iBlocked
+                          ? h('div', { className: 'chat-menu-sep', role: 'separator' })
+                          : null,
                         isGroup
                           ? h(
                               'button',
@@ -8398,36 +8408,38 @@ Minimum version required to store current data is: `+i+`.
                                 h('span', { text: 'Leave group' }),
                               ),
                             )
-                          : h(
-                              'button',
-                              {
-                                type: 'button',
-                                role: 'menuitem',
-                                className: `chat-menu-item ${dmBlock.iBlocked ? '' : 'danger'}`,
-                                disabled: state.dmBlocking,
-                                onClick: () => {
-                                  state.chatMenuOpen = false;
-                                  if (dmBlock.iBlocked) {
-                                    toggleBlockDirectById(activeConv.id, 'unblock');
-                                  } else {
-                                    state.dmBlockConfirmOpen = true;
-                                    state.dmBlockConfirmConvId = activeConv.id;
-                                    state.dmBlockError = '';
-                                    render();
-                                  }
+                          : dmBlock.peerBlocked && !dmBlock.iBlocked
+                            ? null
+                            : h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  role: 'menuitem',
+                                  className: `chat-menu-item ${dmBlock.iBlocked ? '' : 'danger'}`,
+                                  disabled: state.dmBlocking,
+                                  onClick: () => {
+                                    state.chatMenuOpen = false;
+                                    if (dmBlock.iBlocked) {
+                                      toggleBlockDirectById(activeConv.id, 'unblock');
+                                    } else {
+                                      state.dmBlockConfirmOpen = true;
+                                      state.dmBlockConfirmConvId = activeConv.id;
+                                      state.dmBlockError = '';
+                                      render();
+                                    }
+                                  },
                                 },
-                              },
-                              h(
-                                'span',
-                                { className: 'chat-menu-item-main' },
-                                iconEl(dmBlock.iBlocked ? 'checkCircle' : 'ban'),
-                                h('span', {
-                                  text: dmBlock.iBlocked
-                                    ? `Unblock ${formatHandle(activeConv.peer.username)}`
-                                    : `Block ${formatHandle(activeConv.peer.username)}`,
-                                }),
+                                h(
+                                  'span',
+                                  { className: 'chat-menu-item-main' },
+                                  iconEl(dmBlock.iBlocked ? 'checkCircle' : 'ban'),
+                                  h('span', {
+                                    text: dmBlock.iBlocked
+                                      ? `Unblock ${formatHandle(activeConv.peer.username)}`
+                                      : `Block ${formatHandle(activeConv.peer.username)}`,
+                                  }),
+                                ),
                               ),
-                            ),
                       )
                     : null,
                 ),
@@ -8447,11 +8459,9 @@ Minimum version required to store current data is: `+i+`.
                         { className: 'dm-blocked-bar-main' },
                         iconEl('ban'),
                         h('span', {
-                          text: dmBlock.bothBlocked
-                            ? 'You blocked each other.'
-                            : dmBlock.iBlocked
-                              ? `You blocked ${formatHandle(activeConv.peer.username)}.`
-                              : `${formatHandle(activeConv.peer.username)} blocked you.`,
+                          text: dmBlock.iBlocked
+                            ? `You blocked ${formatHandle(activeConv.peer.username)}.`
+                            : `${formatHandle(activeConv.peer.username)} blocked you.`,
                         }),
                       ),
                       dmBlock.iBlocked
@@ -10915,7 +10925,7 @@ Minimum version required to store current data is: `+i+`.
 
         if (state.dmBlockConfirmOpen && state.dmBlockConfirmConvId) {
           const targetConv = state.conversations.find((c) => c.id === state.dmBlockConfirmConvId);
-          if (targetConv && targetConv.type !== 'group' && targetConv.peer) {
+          if (targetConv && targetConv.type !== 'group' && targetConv.peer && !getDirectBlockState(targetConv, state.user.username).blocked) {
             const peerHandle = formatHandle(targetConv.peer.username);
             shell.appendChild(
               h(

@@ -111,9 +111,8 @@ service cloud.firestore {
     function isValidDirectBlockedBy(b, participants) {
       return b is list
         && b.size() >= 0
-        && b.size() <= 2
-        && (b.size() == 0 || (isValidUsername(b[0]) && b[0] in participants))
-        && (b.size() < 2 || (isValidUsername(b[1]) && b[1] in participants && b[0] != b[1]));
+        && b.size() <= 1
+        && (b.size() == 0 || (isValidUsername(b[0]) && b[0] in participants));
     }
 
     function isDirectConvBlocked(convId, convData) {
@@ -327,6 +326,11 @@ service cloud.firestore {
           && incoming().participants == existing().participants
           && incoming().createdAt == existing().createdAt
           && incoming().lastMessageAt == existing().lastMessageAt
+          && (
+            !('blockedBy' in existing())
+            || existing().blockedBy.size() == 0
+            || incoming().blockedBy.size() == 0
+          )
         ) || (
           existing().type == 'group'
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'participants', 'admins'])
