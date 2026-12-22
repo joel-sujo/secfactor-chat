@@ -804,6 +804,46 @@
       }
       .dm-blocked-bar-main span { word-break: break-word; }
 
+      @keyframes blockDialogIn {
+        from { opacity: 0; transform: scale(0.95) translateY(6px); }
+        to { opacity: 1; transform: scale(1) translateY(0); }
+      }
+      .block-dialog {
+        width: min(340px, calc(100vw - 32px));
+        background: var(--surface-elevated);
+        border: 1px solid var(--line-strong);
+        border-radius: 18px;
+        padding: 24px 22px 20px;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.58);
+        display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px;
+        animation: blockDialogIn 150ms cubic-bezier(0.2, 0.9, 0.3, 1);
+      }
+      .block-dialog-icon {
+        width: 46px; height: 46px; border-radius: 999px;
+        display: flex; align-items: center; justify-content: center;
+        background: rgba(239, 68, 68, 0.14);
+        border: 1px solid rgba(239, 68, 68, 0.28);
+        color: #f87171;
+        margin-bottom: 2px;
+      }
+      .block-dialog-icon svg { width: 20px; height: 20px; }
+      .block-dialog-title {
+        margin: 0; font-size: 16.5px; font-weight: 600; letter-spacing: -0.01em;
+        color: var(--ink); word-break: break-word;
+      }
+      .block-dialog-sub {
+        margin: 0; font-size: 13px; line-height: 1.4; color: var(--ink-muted);
+      }
+      .block-dialog-actions {
+        display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+        width: 100%; margin-top: 10px;
+      }
+      .block-dialog-actions .btn,
+      .block-dialog-actions .btn-danger-solid {
+        width: 100%; justify-content: center; border-radius: 10px;
+        padding: 10px 14px; font-size: 13.5px; font-weight: 600;
+      }
+
       .drawer-backdrop {
         position: fixed; inset: 0; z-index: 40;
         background: rgba(0,0,0,0.55); display: flex; justify-content: flex-end;
@@ -3007,7 +3047,7 @@ Minimum version required to store current data is: `+i+`.
           }
         },
 
-        async blockDirectConversation(convId, actorUsername, peerUser) {
+        async blockDirectConversation(convId, actorUsername, peerUser, noticeSpec) {
           const database = await ensureDb();
           const actor = normalizeUsername(actorUsername);
           const convRef = doc(database, 'conversations', convId);
@@ -3021,26 +3061,16 @@ Minimum version required to store current data is: `+i+`.
             return Array.from(set).sort();
           };
           try {
-            const initialSnap = await getDoc(convRef);
-            if (!initialSnap.exists()) throw new Error('This private chat could not be found.');
-            const initialData = initialSnap.data();
-            if (initialData.type === 'group') {
-              throw new Error('Blocking only applies to private direct messages, not groups.');
-            }
-            const participants = normalizeList(initialData.participants);
-            if (!participants.includes(actor)) {
-              throw new Error('You are not a participant in this chat.');
-            }
-            const liveBlockedBy = normalizeList(initialData.blockedBy);
-            if (liveBlockedBy.includes(actor)) {
-              return { blocked: true, alreadyBlocked: true, blockedBy: liveBlockedBy, sysMsg: null };
-            }
-            let sysMsg = null;
-            if (peerUser && peerUser.encPublicKey && state.keyBundle && state.keyBundle.encPrivateKey) {
-              const clientMsgId = createClientMsgId();
-              const nowIso = new Date().toISOString();
-              const sysPlaintext = encodeSystemEvent('user_blocked', actor);
-              const sysEvent = { type: 'user_blocked', actor };
+            const spec = noticeSpec || {};
+            const expectedWasEmpty = spec.wasEmpty !== false;
+            const encryptAndSendPromise = (async () => {
+              if (!peerUser || !peerUser.encPublicKey || !state.keyBundle || !state.keyBundle.encPrivateKey) {
+                return null;
+              }
+              const clientMsgId = spec.clientMsgId || createClientMsgId();
+              const nowIso = spec.nowIso || new Date().toISOString();
+              const sysPlaintext = spec.sysPlaintext || encodeSystemEvent('user_blocked', actor);
+              const sysEvent = spec.sysEvent || { type: 'user_blocked', actor };
               const encrypted = await encryptMessage({
                 plaintext: sysPlaintext,
                 myEncPrivateKey: state.keyBundle.encPrivateKey,
@@ -3050,6 +3080,7 @@ Minimum version required to store current data is: `+i+`.
                 recipientUsername: peerUser.username,
                 clientMsgId,
               });
+              const storageState = expectedWasEmpty ? 'relay-pending' : 'local-encrypted';
               const localRecord = {
                 id: clientMsgId,
                 conversationId: convId,
@@ -3060,22 +3091,26 @@ Minimum version required to store current data is: `+i+`.
                 iv: encrypted.iv,
                 algorithm: encrypted.algorithm,
                 createdAt: nowIso,
-                storageState: liveBlockedBy.length === 0 ? 'relay-pending' : 'local-encrypted',
+                storageState,
               };
               const decCacheKey = makeDecryptCacheKey(localRecord, peerUser.encPublicKey);
               setDecryptedCacheEntry(decCacheKey, { plaintext: sysPlaintext, systemEvent: sysEvent, replyTo: null });
-              sysMsg = { ...localRecord, plaintext: sysPlaintext, systemEvent: sysEvent, replyTo: null, decryptionError: null };
-              await vaultPutEncryptedMessage(actor, localRecord, localRecord.storageState);
-              // Send the E2EE block notice BEFORE setting blockedBy so Firestore rules still allow the relay write.
-              if (liveBlockedBy.length === 0) {
-                try {
-                  await fb.sendEncryptedMessage(convId, actor, peerUser.username, encrypted, clientMsgId);
-                } catch (relayErr) {
-                  console.warn('Could not relay block notice:', relayErr);
-                }
+              const sysMsg = { ...localRecord, plaintext: sysPlaintext, systemEvent: sysEvent, replyTo: null, decryptionError: null };
+              const writeTasks = [vaultPutEncryptedMessage(actor, localRecord, storageState)];
+              // Relay the E2EE notice BEFORE updating blockedBy so Firestore rules still permit the message write.
+              if (expectedWasEmpty) {
+                writeTasks.push(
+                  fb.sendEncryptedMessage(convId, actor, peerUser.username, encrypted, clientMsgId).catch((relayErr) => {
+                    console.warn('Could not relay block notice:', relayErr);
+                  }),
+                );
               }
-            }
-            let nextBlockedBy = liveBlockedBy;
+              await Promise.all(writeTasks);
+              return sysMsg;
+            })();
+
+            const sysMsg = await encryptAndSendPromise;
+            let nextBlockedBy = [];
             await runTransaction(database, async (tx) => {
               const snap = await tx.get(convRef);
               if (!snap.exists()) throw new Error('This private chat could not be found.');
@@ -3099,7 +3134,7 @@ Minimum version required to store current data is: `+i+`.
           }
         },
 
-        async unblockDirectConversation(convId, actorUsername, peerUser) {
+        async unblockDirectConversation(convId, actorUsername, peerUser, noticeSpec) {
           const database = await ensureDb();
           const actor = normalizeUsername(actorUsername);
           const convRef = doc(database, 'conversations', convId);
@@ -3113,63 +3148,89 @@ Minimum version required to store current data is: `+i+`.
             return Array.from(set).sort();
           };
           try {
+            const spec = noticeSpec || {};
+            const encryptPromise =
+              peerUser && peerUser.encPublicKey && state.keyBundle && state.keyBundle.encPrivateKey
+                ? (async () => {
+                    const clientMsgId = spec.clientMsgId || createClientMsgId();
+                    const nowIso = spec.nowIso || new Date().toISOString();
+                    const sysPlaintext = spec.sysPlaintext || encodeSystemEvent('user_unblocked', actor);
+                    const sysEvent = spec.sysEvent || { type: 'user_unblocked', actor };
+                    const encrypted = await encryptMessage({
+                      plaintext: sysPlaintext,
+                      myEncPrivateKey: state.keyBundle.encPrivateKey,
+                      peerEncPublicKey: peerUser.encPublicKey,
+                      conversationId: convId,
+                      senderUsername: actor,
+                      recipientUsername: peerUser.username,
+                      clientMsgId,
+                    });
+                    return { clientMsgId, nowIso, sysPlaintext, sysEvent, encrypted };
+                  })()
+                : Promise.resolve(null);
+
             let nextBlockedBy = [];
             let wasBlockedByActor = false;
-            await runTransaction(database, async (tx) => {
-              const snap = await tx.get(convRef);
-              if (!snap.exists()) throw new Error('This private chat could not be found.');
-              const existing = snap.data();
-              if (existing.type === 'group') {
-                throw new Error('Blocking only applies to private direct messages, not groups.');
-              }
-              const txParticipants = normalizeList(existing.participants);
-              if (!txParticipants.includes(actor)) {
-                throw new Error('You are not a participant in this chat.');
-              }
-              const cur = normalizeList(existing.blockedBy).filter((u) => txParticipants.includes(u));
-              wasBlockedByActor = cur.includes(actor);
-              nextBlockedBy = cur.filter((u) => u !== actor);
-              tx.update(convRef, { blockedBy: nextBlockedBy });
-            });
+            const [, prepared] = await Promise.all([
+              runTransaction(database, async (tx) => {
+                const snap = await tx.get(convRef);
+                if (!snap.exists()) throw new Error('This private chat could not be found.');
+                const existing = snap.data();
+                if (existing.type === 'group') {
+                  throw new Error('Blocking only applies to private direct messages, not groups.');
+                }
+                const txParticipants = normalizeList(existing.participants);
+                if (!txParticipants.includes(actor)) {
+                  throw new Error('You are not a participant in this chat.');
+                }
+                const cur = normalizeList(existing.blockedBy).filter((u) => txParticipants.includes(u));
+                wasBlockedByActor = cur.includes(actor);
+                nextBlockedBy = cur.filter((u) => u !== actor);
+                tx.update(convRef, { blockedBy: nextBlockedBy });
+              }),
+              encryptPromise,
+            ]);
+
             let sysMsg = null;
-            if (wasBlockedByActor && peerUser && peerUser.encPublicKey && state.keyBundle && state.keyBundle.encPrivateKey) {
-              const clientMsgId = createClientMsgId();
-              const nowIso = new Date().toISOString();
-              const sysPlaintext = encodeSystemEvent('user_unblocked', actor);
-              const sysEvent = { type: 'user_unblocked', actor };
-              const encrypted = await encryptMessage({
-                plaintext: sysPlaintext,
-                myEncPrivateKey: state.keyBundle.encPrivateKey,
-                peerEncPublicKey: peerUser.encPublicKey,
-                conversationId: convId,
-                senderUsername: actor,
-                recipientUsername: peerUser.username,
-                clientMsgId,
-              });
+            if (wasBlockedByActor && prepared) {
+              const storageState = nextBlockedBy.length === 0 ? 'relay-pending' : 'local-encrypted';
               const localRecord = {
-                id: clientMsgId,
+                id: prepared.clientMsgId,
                 conversationId: convId,
-                clientMsgId,
+                clientMsgId: prepared.clientMsgId,
                 senderUsername: actor,
                 recipientUsername: peerUser.username,
-                ciphertext: encrypted.ciphertext,
-                iv: encrypted.iv,
-                algorithm: encrypted.algorithm,
-                createdAt: nowIso,
-                storageState: nextBlockedBy.length === 0 ? 'relay-pending' : 'local-encrypted',
+                ciphertext: prepared.encrypted.ciphertext,
+                iv: prepared.encrypted.iv,
+                algorithm: prepared.encrypted.algorithm,
+                createdAt: prepared.nowIso,
+                storageState,
               };
               const decCacheKey = makeDecryptCacheKey(localRecord, peerUser.encPublicKey);
-              setDecryptedCacheEntry(decCacheKey, { plaintext: sysPlaintext, systemEvent: sysEvent, replyTo: null });
-              sysMsg = { ...localRecord, plaintext: sysPlaintext, systemEvent: sysEvent, replyTo: null, decryptionError: null };
-              await vaultPutEncryptedMessage(actor, localRecord, localRecord.storageState);
+              setDecryptedCacheEntry(decCacheKey, {
+                plaintext: prepared.sysPlaintext,
+                systemEvent: prepared.sysEvent,
+                replyTo: null,
+              });
+              sysMsg = {
+                ...localRecord,
+                plaintext: prepared.sysPlaintext,
+                systemEvent: prepared.sysEvent,
+                replyTo: null,
+                decryptionError: null,
+              };
+              const writeTasks = [vaultPutEncryptedMessage(actor, localRecord, storageState)];
               // Relay only once nobody is blocking the DM so Firestore rules permit the write.
               if (nextBlockedBy.length === 0) {
-                try {
-                  await fb.sendEncryptedMessage(convId, actor, peerUser.username, encrypted, clientMsgId);
-                } catch (relayErr) {
-                  console.warn('Could not relay unblock notice:', relayErr);
-                }
+                writeTasks.push(
+                  fb
+                    .sendEncryptedMessage(convId, actor, peerUser.username, prepared.encrypted, prepared.clientMsgId)
+                    .catch((relayErr) => {
+                      console.warn('Could not relay unblock notice:', relayErr);
+                    }),
+                );
               }
+              await Promise.all(writeTasks);
             }
             return { unblocked: true, blockedBy: nextBlockedBy, sysMsg };
           } catch (err) {
@@ -4054,6 +4115,7 @@ Minimum version required to store current data is: `+i+`.
       let msgSnapSeq = 0;
       let hasLoadedConversationsOnce = false;
       const seenLastMsgIds = new Map();
+      const pendingDirectBlockOps = new Map();
       let relayPendingByMsg = new Map();
       let relayStatusLoadedConvId = '';
       const inFlightMsgRecipients = new Map();
@@ -4332,6 +4394,7 @@ Minimum version required to store current data is: `+i+`.
         relayPendingByMsg = new Map();
         relayStatusLoadedConvId = '';
         inFlightMsgRecipients.clear();
+        pendingDirectBlockOps.clear();
         clearCryptoCaches();
         state.settingsGenKey = '';
         state.settingsPendingBundle = null;
@@ -4751,6 +4814,13 @@ Minimum version required to store current data is: `+i+`.
                   const peer = await getPeerPublicUser(peerName).catch(() => null);
                   if (!peer) return null;
                   const peersMap = { [me]: state.user, [peer.username]: peer };
+                  const pendingBlock = pendingDirectBlockOps.get(docSnap.id);
+                  const liveBlockedBy =
+                    pendingBlock && Date.now() < pendingBlock.expiresAt
+                      ? pendingBlock.blockedBy
+                      : Array.isArray(data.blockedBy)
+                        ? data.blockedBy.map(normalizeUsername).filter(Boolean)
+                        : [];
                   return {
                     id: docSnap.id,
                     type: 'direct',
@@ -4759,9 +4829,7 @@ Minimum version required to store current data is: `+i+`.
                     peer,
                     members: [state.user, peer],
                     peersMap,
-                    blockedBy: Array.isArray(data.blockedBy)
-                      ? data.blockedBy.map(normalizeUsername).filter(Boolean)
-                      : [],
+                    blockedBy: liveBlockedBy,
                     createdAt: tsToIso(data.createdAt),
                     lastMessageAt: tsToIso(data.lastMessageAt),
                     stampKey: rawStamp,
@@ -5256,6 +5324,7 @@ Minimum version required to store current data is: `+i+`.
         relayPendingByMsg = new Map();
         relayStatusLoadedConvId = '';
         inFlightMsgRecipients.clear();
+        pendingDirectBlockOps.clear();
         state.settingsGenKey = '';
         state.settingsPendingBundle = null;
         state.deleteConfirmChecked = false;
@@ -5603,47 +5672,112 @@ Minimum version required to store current data is: `+i+`.
       }
 
       async function toggleBlockDirectById(targetConvId, action) {
-        if (state.dmBlocking || !state.user || !targetConvId) return;
+        if (!state.user || !targetConvId) return;
         const conv = state.conversations.find((c) => c.id === targetConvId);
         if (!conv || conv.type === 'group') return;
         const actor = normalizeUsername(state.user.username);
-        state.dmBlocking = true;
+        const isUnblock = action === 'unblock';
+        const prevBlockedBy = getDirectBlockedBy(conv);
+        const nextBlockedBy = isUnblock
+          ? prevBlockedBy.filter((u) => u !== actor)
+          : Array.from(new Set([...prevBlockedBy, actor])).sort().slice(0, 2);
+        const alreadyInTargetState = isUnblock ? !prevBlockedBy.includes(actor) : prevBlockedBy.includes(actor);
+        if (alreadyInTargetState) {
+          state.dmBlockConfirmOpen = false;
+          state.dmBlockConfirmConvId = null;
+          state.dmBlockError = '';
+          render();
+          return;
+        }
+
+        const prevPreview = state.previews[targetConvId];
+        const prevSeenLastId = seenLastMsgIds.get(targetConvId);
+        const clientMsgId = createClientMsgId();
+        const nowIso = new Date().toISOString();
+        const eventType = isUnblock ? 'user_unblocked' : 'user_blocked';
+        const sysPlaintext = encodeSystemEvent(eventType, actor);
+        const sysEvent = { type: eventType, actor };
+        const optimisticSysMsg = {
+          id: clientMsgId,
+          conversationId: targetConvId,
+          clientMsgId,
+          senderUsername: actor,
+          recipientUsername: conv.peer ? conv.peer.username : '',
+          createdAt: nowIso,
+          storageState: 'local-encrypted',
+          plaintext: sysPlaintext,
+          systemEvent: sysEvent,
+          replyTo: null,
+          decryptionError: null,
+        };
+        const noticeSpec = {
+          clientMsgId,
+          nowIso,
+          sysPlaintext,
+          sysEvent,
+          wasEmpty: prevBlockedBy.length === 0,
+        };
+
+        // Update UI and close popup synchronously (0ms).
+        const opToken = `${clientMsgId}:${Date.now()}`;
+        pendingDirectBlockOps.set(targetConvId, { blockedBy: nextBlockedBy, expiresAt: Date.now() + 8000, token: opToken });
+        conv.blockedBy = nextBlockedBy;
+        if (!isUnblock && state.activeConvId === targetConvId) {
+          state.replyTo = null;
+          state.reactionPickerMsgId = null;
+        }
+        if (state.activeConvId === targetConvId) {
+          mergeMessagesIntoState([optimisticSysMsg]);
+        }
+        seenLastMsgIds.set(targetConvId, clientMsgId);
+        state.previews[targetConvId] = formatPreviewText(conv, optimisticSysMsg);
+        state.dmBlockConfirmOpen = false;
+        state.dmBlockConfirmConvId = null;
+        state.dmBlocking = false;
         state.dmBlockError = '';
         state.sendError = '';
         render();
+        if (state.activeConvId === targetConvId) scrollMessagesToBottom();
+
         try {
-          const result =
-            action === 'unblock'
-              ? await fb.unblockDirectConversation(targetConvId, actor, conv.peer)
-              : await fb.blockDirectConversation(targetConvId, actor, conv.peer);
-          if (Array.isArray(result.blockedBy)) {
-            conv.blockedBy = result.blockedBy;
-          }
-          if (action !== 'unblock' && state.activeConvId === targetConvId) {
-            state.replyTo = null;
-            state.reactionPickerMsgId = null;
-          }
-          if (result.sysMsg) {
-            if (state.activeConvId === targetConvId) {
-              mergeMessagesIntoState([result.sysMsg]);
+          const result = isUnblock
+            ? await fb.unblockDirectConversation(targetConvId, actor, conv.peer, noticeSpec)
+            : await fb.blockDirectConversation(targetConvId, actor, conv.peer, noticeSpec);
+          const curPending = pendingDirectBlockOps.get(targetConvId);
+          const isLatest = !curPending || curPending.token === opToken;
+          if (isLatest) {
+            pendingDirectBlockOps.delete(targetConvId);
+            const liveConv = state.conversations.find((c) => c.id === targetConvId) || conv;
+            if (Array.isArray(result.blockedBy)) {
+              liveConv.blockedBy = result.blockedBy;
             }
-            seenLastMsgIds.set(targetConvId, result.sysMsg.clientMsgId || result.sysMsg.id);
-            state.previews[targetConvId] = formatPreviewText(conv, result.sysMsg);
           }
-          state.dmBlockConfirmOpen = false;
-          state.dmBlockConfirmConvId = null;
-          state.dmBlocking = false;
-          state.dmBlockError = '';
+          if (result.sysMsg && state.activeConvId === targetConvId) {
+            mergeMessagesIntoState([result.sysMsg]);
+          }
           render();
-          if (state.activeConvId === targetConvId) scrollMessagesToBottom();
         } catch (err) {
-          state.dmBlocking = false;
-          state.dmBlockError =
-            err && typeof err.message === 'string' && err.message
-              ? err.message
-              : 'Could not update block status. Please try again.';
-          state.sendError = state.dmBlockError;
-          render();
+          // Roll back optimistic state on error if no newer toggle superseded this one.
+          const curPending = pendingDirectBlockOps.get(targetConvId);
+          const isLatest = !curPending || curPending.token === opToken;
+          if (isLatest) {
+            pendingDirectBlockOps.delete(targetConvId);
+            const liveConv = state.conversations.find((c) => c.id === targetConvId) || conv;
+            liveConv.blockedBy = prevBlockedBy;
+            if (state.activeConvId === targetConvId) {
+              state.messages = state.messages.filter((m) => (m.clientMsgId || m.id) !== clientMsgId);
+            }
+            if (prevPreview !== undefined) state.previews[targetConvId] = prevPreview;
+            else delete state.previews[targetConvId];
+            if (prevSeenLastId !== undefined) seenLastMsgIds.set(targetConvId, prevSeenLastId);
+            else seenLastMsgIds.delete(targetConvId);
+            state.dmBlocking = false;
+            state.sendError =
+              err && typeof err.message === 'string' && err.message
+                ? err.message
+                : 'Could not update block status. Please try again.';
+            render();
+          }
         }
       }
 
@@ -8314,10 +8448,10 @@ Minimum version required to store current data is: `+i+`.
                         iconEl('ban'),
                         h('span', {
                           text: dmBlock.bothBlocked
-                            ? `You and ${formatHandle(activeConv.peer.username)} blocked each other in this DM. Group chats are unaffected.`
+                            ? 'You blocked each other.'
                             : dmBlock.iBlocked
-                              ? `You blocked ${formatHandle(activeConv.peer.username)} in this DM. Group chats are unaffected.`
-                              : `${formatHandle(activeConv.peer.username)} blocked you in this DM. You cannot send messages here.`,
+                              ? `You blocked ${formatHandle(activeConv.peer.username)}.`
+                              : `${formatHandle(activeConv.peer.username)} blocked you.`,
                         }),
                       ),
                       dmBlock.iBlocked
@@ -8327,11 +8461,9 @@ Minimum version required to store current data is: `+i+`.
                               type: 'button',
                               className: 'btn btn-secondary',
                               style: 'padding:6px 12px;font-size:12px;flex-shrink:0;',
-                              disabled: state.dmBlocking,
                               onClick: () => toggleBlockDirectById(activeConv.id, 'unblock'),
                             },
-                            state.dmBlocking ? iconEl('spinner') : null,
-                            h('span', { text: state.dmBlocking ? 'Unblocking...' : 'Unblock' }),
+                            h('span', { text: 'Unblock' }),
                           )
                         : null,
                     )
@@ -10804,18 +10936,18 @@ Minimum version required to store current data is: `+i+`.
                 },
                 h(
                   'div',
-                  { className: 'modal-card', style: 'max-width:420px;' },
+                  { className: 'block-dialog' },
+                  h('div', { className: 'block-dialog-icon', 'aria-hidden': 'true' }, iconEl('ban')),
+                  h('h2', { className: 'block-dialog-title', text: `Block ${peerHandle}?` }),
+                  h('p', { className: 'block-dialog-sub', text: 'DM only. Groups stay active.' }),
                   h(
                     'div',
-                    { className: 'modal-header' },
-                    h('h2', { text: `Block ${peerHandle}?` }),
+                    { className: 'block-dialog-actions' },
                     h(
                       'button',
                       {
                         type: 'button',
-                        className: 'icon-btn',
-                        'aria-label': 'Close',
-                        disabled: state.dmBlocking,
+                        className: 'btn btn-secondary',
                         onClick: () => {
                           state.dmBlockConfirmOpen = false;
                           state.dmBlockConfirmConvId = null;
@@ -10823,48 +10955,16 @@ Minimum version required to store current data is: `+i+`.
                           render();
                         },
                       },
-                      iconEl('close'),
+                      h('span', { text: 'Cancel' }),
                     ),
-                  ),
-                  h(
-                    'div',
-                    { className: 'modal-body', style: 'display:flex;flex-direction:column;gap:12px;' },
-                    h('p', {
-                      style: 'margin:0;font-size:13.5px;line-height:1.5;color:var(--ink-muted);',
-                      text: `Neither you nor ${peerHandle} will be able to send messages or reactions in this private DM until you unblock them. Both of you will see a subtle notice inside the chat. Group chats are not affected.`,
-                    }),
-                    state.dmBlockError
-                      ? h('p', { className: 'composer-err', style: 'margin:0;', role: 'alert', text: state.dmBlockError })
-                      : null,
                     h(
-                      'div',
-                      { style: 'display:flex;justify-content:flex-end;gap:8px;margin-top:4px;' },
-                      h(
-                        'button',
-                        {
-                          type: 'button',
-                          className: 'btn btn-secondary',
-                          disabled: state.dmBlocking,
-                          onClick: () => {
-                            state.dmBlockConfirmOpen = false;
-                            state.dmBlockConfirmConvId = null;
-                            state.dmBlockError = '';
-                            render();
-                          },
-                        },
-                        h('span', { text: 'Cancel' }),
-                      ),
-                      h(
-                        'button',
-                        {
-                          type: 'button',
-                          className: 'btn btn-danger-solid',
-                          disabled: state.dmBlocking,
-                          onClick: () => toggleBlockDirectById(targetConv.id, 'block'),
-                        },
-                        state.dmBlocking ? iconEl('spinner') : iconEl('ban'),
-                        h('span', { text: state.dmBlocking ? 'Blocking...' : 'Block user' }),
-                      ),
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'btn btn-danger-solid',
+                        onClick: () => toggleBlockDirectById(targetConv.id, 'block'),
+                      },
+                      h('span', { text: 'Block' }),
                     ),
                   ),
                 ),
