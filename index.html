@@ -1774,7 +1774,7 @@ Minimum version required to store current data is: `+i+`.
       const BASE32_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
       function base32Decode(base32) {
-        const cleaned = base32.replace(/=+$/, '').toUpperCase();
+        const cleaned = String(base32 || '').toUpperCase().replace(/[^A-Z2-7]/g, '');
         let bits = 0;
         let value = 0;
         let index = 0;
@@ -1819,20 +1819,24 @@ Minimum version required to store current data is: `+i+`.
 
       function formatTotpSecret(secret) {
         if (!secret) return '';
-        return secret.match(/.{1,4}/g).join(' ');
+        const clean = String(secret).toUpperCase().replace(/[^A-Z2-7]/g, '');
+        const parts = clean.match(/.{1,4}/g);
+        return parts ? parts.join(' ') : clean;
       }
 
       async function computeTotp(secret, timeMs = Date.now()) {
         try {
           const keyBytes = base32Decode(secret);
+          if (!keyBytes || keyBytes.length === 0) return null;
           const epoch = Math.floor(timeMs / 1000);
           const timeStep = 30;
           const counter = Math.floor(epoch / timeStep);
-          
+
           const buffer = new ArrayBuffer(8);
           const view = new DataView(buffer);
-          view.setUint32(4, counter, false);
-          
+          view.setUint32(0, Math.floor(counter / 0x100000000), false);
+          view.setUint32(4, counter >>> 0, false);
+
           const cryptoKey = await crypto.subtle.importKey(
             'raw',
             keyBytes,
@@ -1840,27 +1844,28 @@ Minimum version required to store current data is: `+i+`.
             false,
             ['sign']
           );
-          
+
           const signature = await crypto.subtle.sign('HMAC', cryptoKey, buffer);
           const hmac = new Uint8Array(signature);
-          
+
           const offset = hmac[hmac.length - 1] & 15;
           const binary =
             ((hmac[offset] & 127) << 24) |
             ((hmac[offset + 1] & 255) << 16) |
             ((hmac[offset + 2] & 255) << 8) |
             (hmac[offset + 3] & 255);
-            
+
           const otp = binary % 1_000_000;
           return String(otp).padStart(6, '0');
-        } catch {
+        } catch (err) {
+          console.error('TOTP computation failed:', err);
           return null;
         }
       }
 
-      async function verifyTotp(secret, code, windowSteps = 1) {
-        if (!secret || !code || code.trim().length !== 6) return false;
-        const cleanCode = code.trim();
+      async function verifyTotp(secret, code, windowSteps = 2) {
+        const cleanCode = String(code || '').replace(/\D/g, '');
+        if (!secret || cleanCode.length !== 6) return false;
         const now = Date.now();
         const stepMs = 30000;
         for (let i = -windowSteps; i <= windowSteps; i++) {
@@ -4893,42 +4898,52 @@ Minimum version required to store current data is: `+i+`.
                 novalidate: true,
                 onSubmit: async (e) => {
                   e.preventDefault();
-                  if (state.twoFactorVerifying) return;
+                  const cleanCode = String(state.twoFactorCode || '').replace(/\D/g, '').slice(0, 6);
+                  if (state.twoFactorVerifying || cleanCode.length !== 6) return;
+                  const targetUsername = state.twoFactorUsername;
+                  const targetUser = state.twoFactorStoredUser;
+                  const targetBundle = state.twoFactorBundle;
+                  state.twoFactorCode = cleanCode;
                   state.twoFactorError = '';
                   state.twoFactorVerifying = true;
                   render();
                   try {
-                    const tfaRecord = await fb.getTwoFactor(state.twoFactorUsername);
+                    const tfaRecord = await fb.getTwoFactor(targetUsername);
                     if (!tfaRecord || !tfaRecord.enabled || !tfaRecord.secret) {
                       state.twoFactorError = '2FA configuration not found or disabled.';
                       return;
                     }
-                    const ok = await verifyTotp(tfaRecord.secret, state.twoFactorCode);
+                    const ok = await verifyTotp(tfaRecord.secret, cleanCode, 2);
                     if (!ok) {
-                      state.twoFactorError = 'Invalid 6-digit code. Please try again.';
+                      state.twoFactorError = 'Invalid 6-digit code. Check that your phone and computer clocks are synced and try again.';
                       return;
                     }
                     const myClientId = createClientMsgId();
-                    await fb.acquireSessionLock(state.twoFactorUsername, myClientId);
+                    await fb.acquireSessionLock(targetUsername, myClientId);
                     activeClientId = myClientId;
                     lastPingSuccessAt = Date.now();
                     lastPingFailedAt = 0;
-                    saveLockMarker(state.twoFactorStoredUser, myClientId, '');
+                    saveLockMarker(targetUser, myClientId, '');
                     state.locked = false;
                     state.lockedUser = null;
                     state.lockReason = '';
                     state.twoFactorPrompt = false;
-                    state.user = state.twoFactorStoredUser;
-                    state.keyBundle = state.twoFactorBundle;
+                    state.twoFactorCode = '';
+                    state.twoFactorError = '';
+                    state.twoFactorStoredUser = null;
+                    state.twoFactorBundle = null;
+                    state.user = targetUser;
+                    state.keyBundle = targetBundle;
                     state.loadingConversations = true;
                     render();
-                    startSessionMonitor(state.twoFactorUsername, myClientId);
+                    startSessionMonitor(targetUsername, myClientId);
                     subscribeConversations();
                   } catch (err) {
+                    console.error('2FA verification failed:', err);
                     if (err && err.code === 'SESSION_ACTIVE') {
                       state.twoFactorError = err.message;
                     } else {
-                      state.twoFactorError = 'Verification failed. Please try again.';
+                      state.twoFactorError = (err && err.message) || 'Verification failed. Please try again.';
                     }
                   } finally {
                     state.twoFactorVerifying = false;
@@ -4945,14 +4960,19 @@ Minimum version required to store current data is: `+i+`.
                     state.twoFactorPrompt = false;
                     state.twoFactorCode = '';
                     state.twoFactorError = '';
+                    state.twoFactorStoredUser = null;
+                    state.twoFactorBundle = null;
                     render();
                   },
                 },
                 iconEl('back'),
                 h('span', { text: 'Back to sign in' }),
               ),
-              h('h2', { className: 'card-title', text: 'Two-Factor Authentication' }),
-              h('p', { className: 'card-desc', text: `Enter the 6-digit TOTP code from your authenticator app for @${state.twoFactorUsername}.` }),
+              h('h2', { className: 'card-title', text: 'Two-factor authentication' }),
+              h('p', {
+                className: 'card-desc',
+                text: `Enter the 6-digit code from your authenticator app for ${formatHandle(state.twoFactorUsername)}.`,
+              }),
               h(
                 'div',
                 { className: 'field', style: 'margin-top:20px;' },
@@ -4962,13 +4982,18 @@ Minimum version required to store current data is: `+i+`.
                   type: 'text',
                   inputmode: 'numeric',
                   pattern: '[0-9]*',
-                  maxlength: '6',
-                  className: 'input mono tabular',
-                  style: 'font-size:20px;letter-spacing:0.25em;text-align:center;',
-                  placeholder: '123456',
+                  className: 'input mono tabular tfa-code-input',
+                  style: 'font-size:20px;',
+                  placeholder: '000000',
                   autocomplete: 'one-time-code',
                   value: state.twoFactorCode,
-                  onInput: (e) => { state.twoFactorCode = e.target.value.replace(/\D/g, '').slice(0, 6); },
+                  onInput: (e) => {
+                    const cleaned = e.target.value.replace(/\D/g, '').slice(0, 6);
+                    if (e.target.value !== cleaned) e.target.value = cleaned;
+                    state.twoFactorCode = cleaned;
+                    const submitBtn = document.getElementById('tfa-submit-btn');
+                    if (submitBtn) submitBtn.disabled = state.twoFactorVerifying || cleaned.length !== 6;
+                  },
                 }),
               ),
               state.twoFactorError
@@ -4977,13 +5002,14 @@ Minimum version required to store current data is: `+i+`.
               h(
                 'button',
                 {
+                  id: 'tfa-submit-btn',
                   type: 'submit',
                   className: 'btn btn-primary btn-full',
                   style: 'margin-top:24px;',
                   disabled: state.twoFactorVerifying || state.twoFactorCode.length !== 6,
                 },
                 iconEl(state.twoFactorVerifying ? 'spinner' : 'shield'),
-                h('span', { text: state.twoFactorVerifying ? 'Verifying 6-digit code...' : 'Verify & sign in' }),
+                h('span', { text: state.twoFactorVerifying ? 'Verifying code...' : 'Verify & sign in' }),
               ),
             ),
           );
@@ -7452,13 +7478,12 @@ Minimum version required to store current data is: `+i+`.
                                 inputmode: 'numeric',
                                 autocomplete: 'one-time-code',
                                 pattern: '[0-9]*',
-                                maxlength: '6',
                                 className: 'input mono tabular tfa-code-input',
                                 placeholder: '000000',
                                 value: state.settingsTfaVerifyCode,
                                 onInput: (e) => {
                                   const cleaned = e.target.value.replace(/\D/g, '').slice(0, 6);
-                                  e.target.value = cleaned;
+                                  if (e.target.value !== cleaned) e.target.value = cleaned;
                                   state.settingsTfaVerifyCode = cleaned;
                                   const submitBtn = document.getElementById('settings-tfa-submit-btn');
                                   if (submitBtn) submitBtn.disabled = state.settingsTfaSaving || cleaned.length !== 6;
