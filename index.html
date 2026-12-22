@@ -523,24 +523,115 @@
       .bubble.error { background: var(--err-bg); border: 1px solid var(--err-border); color: #fca5a5; }
       .bubble-text { margin: 0; font-size: 14px; line-height: 1.48; white-space: pre-wrap; word-break: break-word; }
 
-      .msg-row { align-items: flex-end; gap: 6px; }
-      .msg-reply-btn {
+      .msg-row { display: flex; flex-direction: column; gap: 3px; }
+      .msg-row.mine { align-items: flex-end; }
+      .msg-row.theirs { align-items: flex-start; }
+      .msg-row.has-reactions { margin-bottom: 2px; }
+      .msg-row.picker-open { position: relative; z-index: 45; }
+      .msg-bubble-line {
+        display: flex; align-items: flex-end; gap: 6px; width: 100%;
+      }
+      .msg-row.mine .msg-bubble-line { justify-content: flex-end; }
+      .msg-row.theirs .msg-bubble-line { justify-content: flex-start; }
+      .msg-actions {
+        position: relative; display: inline-flex; align-items: center; gap: 2px;
+        flex-shrink: 0; margin-bottom: 2px;
+      }
+      .msg-reply-btn,
+      .msg-react-btn {
         width: 28px; height: 28px; border-radius: 999px; border: 1px solid transparent;
         background: transparent; color: var(--ink-subtle);
         display: inline-flex; align-items: center; justify-content: center;
-        cursor: pointer; flex-shrink: 0; opacity: 0; margin-bottom: 2px;
+        cursor: pointer; flex-shrink: 0; opacity: 0;
         transition: opacity 130ms ease, background 130ms ease, color 130ms ease, border-color 130ms ease;
       }
       .msg-row:hover .msg-reply-btn,
+      .msg-row:hover .msg-react-btn,
       .msg-row:focus-within .msg-reply-btn,
-      .msg-reply-btn:focus-visible { opacity: 1; }
+      .msg-row:focus-within .msg-react-btn,
+      .msg-row.picker-open .msg-reply-btn,
+      .msg-row.picker-open .msg-react-btn,
+      .msg-reply-btn:focus-visible,
+      .msg-react-btn:focus-visible { opacity: 1; }
       @media (hover: none) {
-        .msg-reply-btn { opacity: 0.72; }
+        .msg-reply-btn,
+        .msg-react-btn { opacity: 0.72; }
       }
-      .msg-reply-btn:hover {
+      .msg-reply-btn:hover,
+      .msg-react-btn:hover,
+      .msg-row.picker-open .msg-react-btn {
         background: var(--surface-hover); border-color: var(--line); color: var(--ink);
       }
-      .msg-reply-btn:focus-visible { outline: 2px solid var(--dark-accent); outline-offset: 2px; }
+      .msg-reply-btn:focus-visible,
+      .msg-react-btn:focus-visible { outline: 2px solid var(--dark-accent); outline-offset: 2px; }
+
+      .reaction-picker-backdrop {
+        position: fixed; inset: 0; z-index: 40; background: transparent;
+      }
+      .reaction-picker {
+        position: absolute; bottom: calc(100% + 6px); z-index: 45;
+        display: flex; align-items: center; gap: 2px;
+        padding: 4px 5px; border-radius: 999px;
+        background: var(--surface-elevated);
+        border: 1px solid var(--line-strong);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+        animation: msgIn 120ms ease-out;
+      }
+      .msg-row.mine .reaction-picker { right: 0; }
+      .msg-row.theirs .reaction-picker { left: 0; }
+      .reaction-emoji-btn {
+        width: 32px; height: 32px; border: 0; border-radius: 999px;
+        background: transparent; cursor: pointer;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: 18px; line-height: 1;
+        transition: transform 110ms ease, background 110ms ease;
+      }
+      .reaction-emoji-btn:hover {
+        background: var(--surface-hover); transform: scale(1.18);
+      }
+      .reaction-emoji-btn.active {
+        background: rgba(123, 212, 191, 0.22);
+        box-shadow: inset 0 0 0 1.5px rgba(123, 212, 191, 0.55);
+      }
+      .reaction-emoji-btn.active.tone-pink {
+        background: rgba(244, 114, 182, 0.22);
+        box-shadow: inset 0 0 0 1.5px rgba(244, 114, 182, 0.55);
+      }
+      .reaction-emoji-btn:focus-visible { outline: 2px solid var(--dark-accent); outline-offset: 1px; }
+
+      .msg-reactions-row {
+        display: flex; flex-wrap: wrap; gap: 4px; max-width: 85%;
+      }
+      @media (min-width: 640px) { .msg-reactions-row { max-width: 68%; } }
+      .msg-row.mine .msg-reactions-row { justify-content: flex-end; }
+      .msg-row.theirs .msg-reactions-row { justify-content: flex-start; }
+      .msg-reaction-pill {
+        display: inline-flex; align-items: center; gap: 4px;
+        padding: 2px 8px; border-radius: 999px;
+        background: var(--surface-elevated);
+        border: 1px solid var(--line);
+        color: var(--ink-muted);
+        font: inherit; font-size: 12px; font-weight: 500; line-height: 1.3;
+        cursor: pointer;
+        transition: background 120ms ease, border-color 120ms ease, transform 100ms ease;
+      }
+      .msg-reaction-pill:hover {
+        background: var(--surface-hover); border-color: var(--line-strong);
+      }
+      .msg-reaction-pill:active { transform: scale(0.96); }
+      .msg-reaction-pill:focus-visible { outline: 2px solid var(--dark-accent); outline-offset: 2px; }
+      .msg-reaction-pill.mine {
+        background: rgba(123, 212, 191, 0.14);
+        border-color: rgba(123, 212, 191, 0.45);
+        color: #c7efe4;
+      }
+      .msg-reaction-pill.mine.tone-pink {
+        background: rgba(244, 114, 182, 0.16);
+        border-color: rgba(244, 114, 182, 0.48);
+        color: #fbcfe8;
+      }
+      .msg-reaction-emoji { font-size: 13.5px; line-height: 1; }
+      .msg-reaction-count { font-size: 11px; font-variant-numeric: tabular-nums; }
 
       .bubble-reply-quote {
         display: flex; flex-direction: column; gap: 2px; width: 100%;
@@ -1441,8 +1532,18 @@ Minimum version required to store current data is: `+i+`.
         return getGroupAdmins(conv).filter((a) => a !== actor).length;
       }
       const SYS_EVENT_PREFIX = '__SECFACTOR_SYS__:';
+      const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
       function encodeSystemEvent(type, actorUsername) {
         return `${SYS_EVENT_PREFIX}${JSON.stringify({ type, actor: normalizeUsername(actorUsername) })}`;
+      }
+      function encodeReactionEvent(targetMsgId, emoji, actorUsername, ts) {
+        return `${SYS_EVENT_PREFIX}${JSON.stringify({
+          type: 'reaction',
+          targetMsgId: String(targetMsgId || '').trim(),
+          emoji: typeof emoji === 'string' ? emoji : '',
+          actor: normalizeUsername(actorUsername),
+          ts: typeof ts === 'number' && Number.isFinite(ts) ? ts : Date.now(),
+        })}`;
       }
       function parseSystemEvent(plaintext) {
         if (typeof plaintext !== 'string' || !plaintext.startsWith(SYS_EVENT_PREFIX)) return null;
@@ -1451,10 +1552,79 @@ Minimum version required to store current data is: `+i+`.
           if (parsed && parsed.type === 'member_left' && typeof parsed.actor === 'string' && parsed.actor.trim()) {
             return { type: 'member_left', actor: normalizeUsername(parsed.actor) };
           }
+          if (
+            parsed &&
+            parsed.type === 'reaction' &&
+            typeof parsed.targetMsgId === 'string' &&
+            parsed.targetMsgId.trim() &&
+            typeof parsed.emoji === 'string' &&
+            (parsed.emoji === '' || REACTION_EMOJIS.includes(parsed.emoji)) &&
+            typeof parsed.actor === 'string' &&
+            parsed.actor.trim()
+          ) {
+            return {
+              type: 'reaction',
+              targetMsgId: parsed.targetMsgId.trim(),
+              emoji: parsed.emoji,
+              actor: normalizeUsername(parsed.actor),
+              ts: typeof parsed.ts === 'number' && Number.isFinite(parsed.ts) ? parsed.ts : 0,
+            };
+          }
         } catch {
           return null;
         }
         return null;
+      }
+      function isReactionEvent(msg) {
+        return Boolean(msg && msg.systemEvent && msg.systemEvent.type === 'reaction');
+      }
+      function getLastVisibleMessage(list) {
+        if (!Array.isArray(list)) return null;
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (!isReactionEvent(list[i])) return list[i];
+        }
+        return null;
+      }
+      function computeMessageReactions(messages) {
+        const result = new Map();
+        if (!Array.isArray(messages) || messages.length === 0) return result;
+        const events = [];
+        for (const msg of messages) {
+          if (!isReactionEvent(msg)) continue;
+          const ev = msg.systemEvent;
+          if (!ev.targetMsgId || !ev.actor) continue;
+          if (normalizeUsername(msg.senderUsername) !== ev.actor) continue;
+          events.push({
+            targetMsgId: ev.targetMsgId,
+            actor: ev.actor,
+            emoji: ev.emoji,
+            ts: ev.ts || Date.parse(msg.createdAt || '') || 0,
+            createdAt: msg.createdAt || '',
+            id: msg.clientMsgId || msg.id || '',
+          });
+        }
+        events.sort((a, b) => {
+          if (a.ts !== b.ts) return a.ts - b.ts;
+          if (a.createdAt !== b.createdAt) return a.createdAt.localeCompare(b.createdAt);
+          return a.id.localeCompare(b.id);
+        });
+        for (const ev of events) {
+          if (ev.emoji === '') {
+            const byActor = result.get(ev.targetMsgId);
+            if (byActor) {
+              byActor.delete(ev.actor);
+              if (byActor.size === 0) result.delete(ev.targetMsgId);
+            }
+          } else if (REACTION_EMOJIS.includes(ev.emoji)) {
+            let byActor = result.get(ev.targetMsgId);
+            if (!byActor) {
+              byActor = new Map();
+              result.set(ev.targetMsgId, byActor);
+            }
+            byActor.set(ev.actor, ev.emoji);
+          }
+        }
+        return result;
       }
       function formatSystemEventText(sysEvent) {
         if (!sysEvent) return '';
@@ -1580,6 +1750,7 @@ Minimum version required to store current data is: `+i+`.
         moreVert: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.75"/><circle cx="12" cy="12" r="1.75"/><circle cx="12" cy="19" r="1.75"/></svg>',
         refresh: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>',
         reply: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>',
+        smile: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/></svg>',
         expand: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>',
       };
 
@@ -3548,6 +3719,7 @@ Minimum version required to store current data is: `+i+`.
         msgDetailsRefreshing: false,
         msgDetailsError: '',
         replyTo: null,
+        reactionPickerMsgId: null,
         jumpNotice: '',
         groupSettingsOpen: false,
         groupSettingsConvId: null,
@@ -3879,6 +4051,7 @@ Minimum version required to store current data is: `+i+`.
         state.msgDetailsError = '';
         state.msgDetailsRefreshing = false;
         state.replyTo = null;
+        state.reactionPickerMsgId = null;
         state.jumpNotice = '';
         relayPendingByMsg = new Map();
         relayStatusLoadedConvId = '';
@@ -4204,9 +4377,13 @@ Minimum version required to store current data is: `+i+`.
       async function refreshLocalPreview(me, conv) {
         const localRows = await vaultGetConversationMessages(me, conv.id);
         if (localRows.length === 0) return;
-        const latest = localRows[localRows.length - 1];
-        const dec = await decryptOne(latest, conv);
-        state.previews[conv.id] = formatPreviewText(conv, dec);
+        for (let i = localRows.length - 1; i >= 0; i--) {
+          const dec = await decryptOne(localRows[i], conv);
+          if (!isReactionEvent(dec)) {
+            state.previews[conv.id] = formatPreviewText(conv, dec);
+            return;
+          }
+        }
       }
 
       async function renderActiveConversationFromVault(me, conv) {
@@ -4214,8 +4391,8 @@ Minimum version required to store current data is: `+i+`.
         const decList = await Promise.all(localRows.map((m) => decryptOne(m, conv)));
         if (state.activeConvId !== conv.id) return;
         state.messages = decList;
-        if (decList.length > 0) {
-          const last = decList[decList.length - 1];
+        const last = getLastVisibleMessage(decList);
+        if (last) {
           seenLastMsgIds.set(conv.id, last.clientMsgId || last.id);
           state.previews[conv.id] = formatPreviewText(conv, last);
         }
@@ -4348,6 +4525,7 @@ Minimum version required to store current data is: `+i+`.
                 state.groupMembersOpen = false;
                 state.msgDetailsId = null;
                 state.replyTo = null;
+                state.reactionPickerMsgId = null;
                 state.jumpNotice = '';
               } else if (updatedActive.type === 'group') {
                 const keepOptimistic =
@@ -4435,41 +4613,45 @@ Minimum version required to store current data is: `+i+`.
                     batchItems.push({ msg: msgObj, storageState: 'local-encrypted' });
                     relayDeleteIds.push(docSnap.id);
                   }
-                  let latestIncoming = null;
+                  const insertedRecords = [];
                   if (batchItems.length > 0) {
                     const results = await vaultPutEncryptedMessagesBatch(me, batchItems);
                     for (let i = 0; i < results.length; i++) {
                       // Strictly delete from Firestore relay AFTER IndexedDB commit succeeds.
                       deleteDeliveredRelaySafe(conv.id, relayDeleteIds[i]);
-                      if (results[i].inserted) latestIncoming = results[i].record;
+                      if (results[i].inserted) insertedRecords.push(results[i].record);
                     }
                   }
-                  if (latestIncoming) {
-                    const dec = await decryptOne(latestIncoming, conv);
-                    const previewText = dec.systemEvent
-                      ? formatSystemEventText(dec.systemEvent)
-                      : dec.decryptionError
-                        ? 'Could not decrypt message'
-                        : dec.plaintext;
-                    state.previews[conv.id] = formatPreviewText(conv, dec);
+                  if (insertedRecords.length > 0) {
+                    const decInserted = await Promise.all(insertedRecords.map((rec) => decryptOne(rec, conv)));
+                    const visibleInserted = decInserted.filter((d) => !isReactionEvent(d));
+                    const latestVisible = visibleInserted.length > 0 ? visibleInserted[visibleInserted.length - 1] : null;
+                    if (latestVisible) {
+                      state.previews[conv.id] = formatPreviewText(conv, latestVisible);
+                    }
                     if (conv.id === state.activeConvId) {
-                      mergeMessagesIntoState([dec]);
+                      mergeMessagesIntoState(decInserted);
                       render();
-                      scrollMessagesToBottom();
-                    } else if (!isFirstLoad) {
+                      if (latestVisible) scrollMessagesToBottom();
+                    } else if (latestVisible && !isFirstLoad) {
+                      const previewText = latestVisible.systemEvent
+                        ? formatSystemEventText(latestVisible.systemEvent)
+                        : latestVisible.decryptionError
+                          ? 'Could not decrypt message'
+                          : latestVisible.plaintext;
                       state.unreadCounts[conv.id] = (state.unreadCounts[conv.id] || 0) + 1;
                       syncDocumentTitle();
-                      const senderRec = conv.peersMap && conv.peersMap[latestIncoming.senderUsername];
+                      const senderRec = conv.peersMap && conv.peersMap[latestVisible.senderUsername];
                       showIncomingToast(
                         conv.id,
-                        latestIncoming.senderUsername,
+                        latestVisible.senderUsername,
                         previewText,
                         isGroup ? conv.name : '',
-                        isGoogleAccount(senderRec || latestIncoming.senderUsername),
+                        isGoogleAccount(senderRec || latestVisible.senderUsername),
                         convHasGoogleAccount(conv),
                       );
                       render();
-                    } else {
+                    } else if (latestVisible) {
                       render();
                     }
                   }
@@ -4527,6 +4709,7 @@ Minimum version required to store current data is: `+i+`.
         state.msgDetailsError = '';
         state.msgDetailsRefreshing = false;
         state.replyTo = null;
+        state.reactionPickerMsgId = null;
         state.jumpNotice = '';
         relayPendingByMsg = new Map();
         relayStatusLoadedConvId = '';
@@ -4600,8 +4783,9 @@ Minimum version required to store current data is: `+i+`.
               const decIncoming = await instantDecryptPromise;
               if (mySeq !== msgSnapSeq || state.activeConvId !== convId || !state.user) return;
               const didChange = mergeMessagesIntoState(decIncoming);
-              if (decIncoming.length > 0) {
-                const last = state.messages[state.messages.length - 1];
+              const hasNonReactionIncoming = decIncoming.some((m) => !isReactionEvent(m));
+              if (hasNonReactionIncoming) {
+                const last = getLastVisibleMessage(state.messages);
                 if (last) {
                   seenLastMsgIds.set(convId, last.clientMsgId || last.id);
                   state.previews[convId] = formatPreviewText(conv, last);
@@ -4614,7 +4798,7 @@ Minimum version required to store current data is: `+i+`.
               state.loadingMessages = false;
               if (didChange) {
                 render();
-                scrollMessagesToBottom();
+                if (hasNonReactionIncoming) scrollMessagesToBottom();
               }
             }
 
@@ -4687,8 +4871,8 @@ Minimum version required to store current data is: `+i+`.
               vaultPutEncryptedMessagesBatch(me, upgrades).catch(() => {});
             }
           }
-          if (state.messages.length > 0) {
-            const last = state.messages[state.messages.length - 1];
+          const last = getLastVisibleMessage(state.messages);
+          if (last) {
             seenLastMsgIds.set(convId, last.clientMsgId || last.id);
             state.previews[convId] = formatPreviewText(conv, last);
           }
@@ -4776,6 +4960,7 @@ Minimum version required to store current data is: `+i+`.
         state.msgDetailsError = '';
         state.msgDetailsRefreshing = false;
         state.replyTo = null;
+        state.reactionPickerMsgId = null;
         state.jumpNotice = '';
         relayPendingByMsg = new Map();
         relayStatusLoadedConvId = '';
@@ -6723,7 +6908,177 @@ Minimum version required to store current data is: `+i+`.
             let prevDate = '';
             let prevSender = '';
             let prevTimeMs = 0;
+            const reactionsByMsg = computeMessageReactions(state.messages);
+            const myUsernameNorm = normalizeUsername(state.user.username);
+
+            const sendReactionForMessage = async (targetMsgId, clickedEmoji) => {
+              if (!activeConv || !state.user || !state.keyBundle || !targetMsgId) return;
+              if (!REACTION_EMOJIS.includes(clickedEmoji)) return;
+              const targetConv = activeConv;
+              const senderName = state.user.username;
+              const currentMap = reactionsByMsg.get(targetMsgId);
+              const myCurrentEmoji = currentMap ? currentMap.get(myUsernameNorm) || '' : '';
+              const nextEmoji = myCurrentEmoji === clickedEmoji ? '' : clickedEmoji;
+              const clientMsgId = createClientMsgId();
+              const nowMs = Date.now();
+              const nowIso = new Date(nowMs).toISOString();
+              const wirePlaintext = encodeReactionEvent(targetMsgId, nextEmoji, senderName, nowMs);
+              const sysEvent = {
+                type: 'reaction',
+                targetMsgId,
+                emoji: nextEmoji,
+                actor: myUsernameNorm,
+                ts: nowMs,
+              };
+              const isGroupSend = targetConv.type === 'group';
+
+              state.reactionPickerMsgId = null;
+              state.sendError = '';
+
+              try {
+                if (isGroupSend) {
+                  const others = targetConv.members.filter((m) => m.username !== senderName);
+                  const [selfEncrypted, recipientEnvelopes] = await Promise.all([
+                    encryptMessage({
+                      plaintext: wirePlaintext,
+                      myEncPrivateKey: state.keyBundle.encPrivateKey,
+                      peerEncPublicKey: state.keyBundle.encPublicKey,
+                      conversationId: targetConv.id,
+                      senderUsername: senderName,
+                      recipientUsername: senderName,
+                      clientMsgId,
+                    }),
+                    Promise.all(
+                      others.map(async (member) => {
+                        const encrypted = await encryptMessage({
+                          plaintext: wirePlaintext,
+                          myEncPrivateKey: state.keyBundle.encPrivateKey,
+                          peerEncPublicKey: member.encPublicKey,
+                          conversationId: targetConv.id,
+                          senderUsername: senderName,
+                          recipientUsername: member.username,
+                          clientMsgId,
+                        });
+                        return {
+                          recipientUsername: member.username,
+                          relayDocId: createClientMsgId(),
+                          encrypted,
+                        };
+                      }),
+                    ),
+                  ]);
+                  if (others.length > 0) {
+                    inFlightMsgRecipients.set(clientMsgId, new Set(others.map((m) => m.username)));
+                  }
+                  const localRecord = {
+                    id: clientMsgId,
+                    conversationId: targetConv.id,
+                    clientMsgId,
+                    senderUsername: senderName,
+                    recipientUsername: senderName,
+                    ciphertext: selfEncrypted.ciphertext,
+                    iv: selfEncrypted.iv,
+                    algorithm: selfEncrypted.algorithm,
+                    createdAt: nowIso,
+                    storageState: 'local-encrypted',
+                  };
+                  const decCacheKey = makeDecryptCacheKey(localRecord, state.keyBundle.encPublicKey);
+                  setDecryptedCacheEntry(decCacheKey, { plaintext: wirePlaintext, systemEvent: sysEvent, replyTo: null });
+                  const optimisticMsg = {
+                    ...localRecord,
+                    plaintext: wirePlaintext,
+                    systemEvent: sysEvent,
+                    replyTo: null,
+                    decryptionError: null,
+                  };
+                  if (state.activeConvId === targetConv.id) {
+                    mergeMessagesIntoState([optimisticMsg]);
+                  }
+                  render();
+                  const tasks = [vaultPutEncryptedMessage(senderName, localRecord, 'local-encrypted')];
+                  if (others.length > 0) {
+                    tasks.push(
+                      fb.sendGroupEncryptedMessage(
+                        targetConv.id,
+                        senderName,
+                        recipientEnvelopes,
+                        clientMsgId,
+                      ),
+                    );
+                  }
+                  await Promise.all(tasks);
+                } else {
+                  const encrypted = await encryptMessage({
+                    plaintext: wirePlaintext,
+                    myEncPrivateKey: state.keyBundle.encPrivateKey,
+                    peerEncPublicKey: targetConv.peer.encPublicKey,
+                    conversationId: targetConv.id,
+                    senderUsername: senderName,
+                    recipientUsername: targetConv.peer.username,
+                    clientMsgId,
+                  });
+                  inFlightMsgRecipients.set(clientMsgId, new Set([targetConv.peer.username]));
+                  const localRecord = {
+                    id: clientMsgId,
+                    conversationId: targetConv.id,
+                    clientMsgId,
+                    senderUsername: senderName,
+                    recipientUsername: targetConv.peer.username,
+                    ciphertext: encrypted.ciphertext,
+                    iv: encrypted.iv,
+                    algorithm: encrypted.algorithm,
+                    createdAt: nowIso,
+                    storageState: 'relay-pending',
+                  };
+                  const decCacheKey = makeDecryptCacheKey(localRecord, targetConv.peer.encPublicKey);
+                  setDecryptedCacheEntry(decCacheKey, { plaintext: wirePlaintext, systemEvent: sysEvent, replyTo: null });
+                  const optimisticMsg = {
+                    ...localRecord,
+                    plaintext: wirePlaintext,
+                    systemEvent: sysEvent,
+                    replyTo: null,
+                    decryptionError: null,
+                  };
+                  if (state.activeConvId === targetConv.id) {
+                    mergeMessagesIntoState([optimisticMsg]);
+                  }
+                  render();
+                  await Promise.all([
+                    vaultPutEncryptedMessage(senderName, localRecord, 'relay-pending'),
+                    fb.sendEncryptedMessage(
+                      targetConv.id,
+                      senderName,
+                      targetConv.peer.username,
+                      encrypted,
+                      clientMsgId,
+                    ),
+                  ]);
+                }
+              } catch (err) {
+                console.error('Failed to send reaction:', err);
+                state.sendError = 'Could not send reaction. Please try again.';
+                render();
+              } finally {
+                inFlightMsgRecipients.delete(clientMsgId);
+              }
+            };
+
+            if (state.reactionPickerMsgId) {
+              msgInner.appendChild(
+                h('div', {
+                  className: 'reaction-picker-backdrop',
+                  'aria-hidden': 'true',
+                  onClick: (e) => {
+                    e.stopPropagation();
+                    state.reactionPickerMsgId = null;
+                    render();
+                  },
+                }),
+              );
+            }
+
             for (const msg of state.messages) {
+              if (isReactionEvent(msg)) continue;
               const heading = formatDateHeading(msg.createdAt);
               const dateChanged = heading !== prevDate;
               if (dateChanged) {
@@ -6754,10 +7109,34 @@ Minimum version required to store current data is: `+i+`.
               const senderRec = activeConv.peersMap && activeConv.peersMap[msg.senderUsername];
               const senderIsGoogle = isGoogleAccount(senderRec || msg.senderUsername);
               const msgDomId = msg.clientMsgId || msg.id;
-              const canReply = !msg.decryptionError && !msg.systemEvent;
+              const canInteract = !msg.decryptionError && !msg.systemEvent;
+              const pickerOpen = state.reactionPickerMsgId === msgDomId;
+
+              const msgReactionMap = reactionsByMsg.get(msgDomId) || null;
+              const myActiveReaction = msgReactionMap ? msgReactionMap.get(myUsernameNorm) || '' : '';
+              const groupedReactions = [];
+              if (msgReactionMap && msgReactionMap.size > 0) {
+                const byEmoji = new Map();
+                for (const [actor, emoji] of msgReactionMap.entries()) {
+                  if (!byEmoji.has(emoji)) byEmoji.set(emoji, []);
+                  byEmoji.get(emoji).push(actor);
+                }
+                for (const emoji of REACTION_EMOJIS) {
+                  const actors = byEmoji.get(emoji);
+                  if (actors && actors.length > 0) {
+                    groupedReactions.push({
+                      emoji,
+                      actors,
+                      count: actors.length,
+                      mine: actors.includes(myUsernameNorm),
+                    });
+                  }
+                }
+              }
 
               const startReply = (e) => {
                 if (e) e.stopPropagation();
+                state.reactionPickerMsgId = null;
                 state.replyTo = {
                   id: msgDomId,
                   sender: msg.senderUsername,
@@ -6804,17 +7183,65 @@ Minimum version required to store current data is: `+i+`.
                 }
               };
 
-              const replyBtn = canReply
+              const actionsWrap = canInteract
                 ? h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: 'msg-reply-btn',
-                      title: 'Reply',
-                      'aria-label': `Reply to ${isMine ? 'your message' : formatHandle(msg.senderUsername)}`,
-                      onClick: startReply,
-                    },
-                    iconEl('reply'),
+                    'div',
+                    { className: 'msg-actions' },
+                    pickerOpen
+                      ? h(
+                          'div',
+                          {
+                            className: 'reaction-picker',
+                            role: 'toolbar',
+                            'aria-label': 'Choose a reaction',
+                            onClick: (e) => e.stopPropagation(),
+                          },
+                          ...REACTION_EMOJIS.map((emoji) =>
+                            h(
+                              'button',
+                              {
+                                type: 'button',
+                                className: `reaction-emoji-btn ${myActiveReaction === emoji ? `active ${msgTone}` : ''}`,
+                                title: myActiveReaction === emoji ? `Remove ${emoji}` : `React with ${emoji}`,
+                                'aria-label': myActiveReaction === emoji ? `Remove ${emoji} reaction` : `React with ${emoji}`,
+                                'aria-pressed': myActiveReaction === emoji ? 'true' : 'false',
+                                onClick: (e) => {
+                                  e.stopPropagation();
+                                  sendReactionForMessage(msgDomId, emoji);
+                                },
+                              },
+                              emoji,
+                            ),
+                          ),
+                        )
+                      : null,
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'msg-react-btn',
+                        title: 'React',
+                        'aria-label': `React to ${isMine ? 'your message' : formatHandle(msg.senderUsername)}`,
+                        'aria-expanded': pickerOpen ? 'true' : 'false',
+                        onClick: (e) => {
+                          e.stopPropagation();
+                          state.reactionPickerMsgId = pickerOpen ? null : msgDomId;
+                          render();
+                        },
+                      },
+                      iconEl('smile'),
+                    ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'msg-reply-btn',
+                        title: 'Reply',
+                        'aria-label': `Reply to ${isMine ? 'your message' : formatHandle(msg.senderUsername)}`,
+                        onClick: startReply,
+                      },
+                      iconEl('reply'),
+                    ),
                   )
                 : null;
 
@@ -6898,15 +7325,51 @@ Minimum version required to store current data is: `+i+`.
                 ),
               );
 
+              const reactionsRow =
+                groupedReactions.length > 0
+                  ? h(
+                      'div',
+                      { className: 'msg-reactions-row', role: 'group', 'aria-label': 'Message reactions' },
+                      ...groupedReactions.map((entry) => {
+                        const reactorNames = entry.actors
+                          .map((a) => (a === myUsernameNorm ? 'You' : formatHandle(a)))
+                          .join(', ');
+                        return h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: `msg-reaction-pill ${entry.mine ? `mine ${msgTone}` : ''}`,
+                            title: entry.mine
+                              ? `${reactorNames} (click to remove your reaction)`
+                              : `${reactorNames} (click to react with ${entry.emoji})`,
+                            'aria-label': `${entry.emoji} reaction by ${reactorNames}`,
+                            'aria-pressed': entry.mine ? 'true' : 'false',
+                            onClick: (e) => {
+                              e.stopPropagation();
+                              sendReactionForMessage(msgDomId, entry.emoji);
+                            },
+                          },
+                          h('span', { className: 'msg-reaction-emoji', text: entry.emoji }),
+                          h('span', { className: 'msg-reaction-count', text: String(entry.count) }),
+                        );
+                      }),
+                    )
+                  : null;
+
               msgInner.appendChild(
                 h(
                   'div',
                   {
-                    className: `msg-row ${isMine ? 'mine' : 'theirs'} ${isGrouped ? 'grouped' : ''}`,
+                    className: `msg-row ${isMine ? 'mine' : 'theirs'} ${isGrouped ? 'grouped' : ''} ${groupedReactions.length > 0 ? 'has-reactions' : ''} ${pickerOpen ? 'picker-open' : ''}`,
                     'data-msg-id': msgDomId,
                   },
-                  isMine ? replyBtn : bubbleEl,
-                  isMine ? bubbleEl : replyBtn,
+                  h(
+                    'div',
+                    { className: 'msg-bubble-line' },
+                    isMine ? actionsWrap : bubbleEl,
+                    isMine ? bubbleEl : actionsWrap,
+                  ),
+                  reactionsRow,
                 ),
               );
             }
@@ -10068,6 +10531,9 @@ Minimum version required to store current data is: `+i+`.
             closeSettingsModal();
           } else if (state.newChatOpen) {
             state.newChatOpen = false;
+            render();
+          } else if (state.reactionPickerMsgId) {
+            state.reactionPickerMsgId = null;
             render();
           } else if (state.replyTo) {
             state.replyTo = null;
