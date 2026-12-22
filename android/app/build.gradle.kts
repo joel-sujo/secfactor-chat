@@ -15,6 +15,18 @@ android {
         versionName = "1.0.0"
     }
 
+    val ciKeystoreFile = file("signing.keystore")
+    signingConfigs {
+        if (ciKeystoreFile.exists()) {
+            create("persistentDebug") {
+                storeFile = ciKeystoreFile
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")?.ifBlank { null } ?: "android"
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")?.ifBlank { null } ?: "androiddebugkey"
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")?.ifBlank { null } ?: "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -22,9 +34,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfigs.findByName("persistentDebug")?.let { signingConfig = it }
         }
         debug {
             isDebuggable = true
+            signingConfigs.findByName("persistentDebug")?.let { signingConfig = it }
         }
     }
 
