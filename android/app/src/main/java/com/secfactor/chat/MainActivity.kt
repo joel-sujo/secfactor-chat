@@ -10,6 +10,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -20,13 +22,13 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -48,7 +50,7 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var webView: WebView
+    private var webView: WebView? = null
     private lateinit var assetLoader: WebViewAssetLoader
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
@@ -118,23 +120,41 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-
         val rootContainer = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#0A0F0E"))
         }
 
-        WindowInsetsControllerCompat(window, rootContainer).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
+        val createdWebView = try {
+            WebView(this).apply {
+                setBackgroundColor(Color.parseColor("#0A0F0E"))
+            }
+        } catch (t: Throwable) {
+            null
         }
 
-        webView = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#0A0F0E"))
+        if (createdWebView == null) {
+            val fallbackText = TextView(this).apply {
+                text = "Android System WebView is unavailable or updating. Please update Android System WebView from Google Play and reopen secfactor-chat."
+                setTextColor(Color.parseColor("#ECF2F0"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                gravity = Gravity.CENTER
+                val pad = (24 * resources.displayMetrics.density).toInt()
+                setPadding(pad, pad, pad, pad)
+            }
+            rootContainer.addView(
+                fallbackText,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            setContentView(rootContainer)
+            return
         }
 
+        webView = createdWebView
         rootContainer.addView(
-            webView,
+            createdWebView,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -153,12 +173,25 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(rootContainer)
 
+        runCatching {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+        }
+        rootContainer.post {
+            runCatching {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = false
+                    isAppearanceLightNavigationBars = false
+                }
+            }
+            ViewCompat.requestApplyInsets(rootContainer)
+        }
+
         assetLoader = WebViewAssetLoader.Builder()
             .setDomain(VIRTUAL_HOST)
             .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
 
-        webView.settings.apply {
+        createdWebView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
@@ -171,9 +204,9 @@ class MainActivity : AppCompatActivity() {
             displayZoomControls = false
         }
 
-        webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
+        createdWebView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
 
-        webView.webViewClient = object : WebViewClient() {
+        createdWebView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
                 view: WebView?,
                 request: WebResourceRequest?
@@ -199,7 +232,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        webView.webChromeClient = object : WebChromeClient() {
+        createdWebView.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
                 webView: WebView?,
                 filePathCallback: ValueCallback<Array<Uri>>?,
@@ -232,7 +265,12 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                webView.evaluateJavascript(
+                val wv = webView
+                if (wv == null) {
+                    moveTaskToBack(true)
+                    return
+                }
+                wv.evaluateJavascript(
                     "(function(){ return typeof window.__handleAndroidBack === 'function' ? !!window.__handleAndroidBack() : false; })()"
                 ) { result ->
                     if (result != "true") {
@@ -243,15 +281,15 @@ class MainActivity : AppCompatActivity() {
         })
 
         if (savedInstanceState != null) {
-            webView.restoreState(savedInstanceState)
+            createdWebView.restoreState(savedInstanceState)
         } else {
-            webView.loadUrl(ENTRY_URL)
+            createdWebView.loadUrl(ENTRY_URL)
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        webView.saveState(outState)
+        webView?.saveState(outState)
     }
 
     override fun onStart() {
@@ -262,7 +300,7 @@ class MainActivity : AppCompatActivity() {
             val reason = JSONObject.quote(
                 "App returned from background — unlock with your key or Google account to continue."
             )
-            webView.evaluateJavascript(
+            webView?.evaluateJavascript(
                 "if (typeof window.__lockForAndroidLifecycle === 'function') window.__lockForAndroidLifecycle($reason);",
                 null
             )
@@ -281,15 +319,20 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         filePathCallback?.onReceiveValue(null)
         filePathCallback = null
-        webView.destroy()
+        webView?.let { wv ->
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.destroy()
+        }
+        webView = null
         super.onDestroy()
     }
 
     private fun notifyFileSaveResult(reqId: String, saved: Boolean, errorMessage: String) {
         runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
             val qId = JSONObject.quote(reqId)
             val qErr = JSONObject.quote(errorMessage)
-            webView.evaluateJavascript(
+            webView?.evaluateJavascript(
                 "if (typeof window.__onAndroidFileSaveResult === 'function') window.__onAndroidFileSaveResult($qId, $saved, $qErr);",
                 null
             )
@@ -298,10 +341,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun notifyGoogleSignInResult(reqId: String, idToken: String, errorMessage: String) {
         runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
             val qId = JSONObject.quote(reqId)
             val qTok = JSONObject.quote(idToken)
             val qErr = JSONObject.quote(errorMessage)
-            webView.evaluateJavascript(
+            webView?.evaluateJavascript(
                 "if (typeof window.__onAndroidGoogleSignInResult === 'function') window.__onAndroidGoogleSignInResult($qId, $qTok, $qErr);",
                 null
             )
