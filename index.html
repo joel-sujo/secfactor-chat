@@ -397,9 +397,7 @@
 
       .chat-header {
         height: 60px;
-        background: rgba(16, 23, 22, 0.92);
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
+        background: var(--surface);
         border-bottom: 1px solid var(--line);
         padding: 0 18px;
         display: flex; align-items: center; justify-content: space-between;
@@ -484,14 +482,16 @@
       .messages-inner { max-width: 740px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
       .date-divider { text-align: center; font-size: 11px; font-weight: 500; color: var(--ink-subtle); margin: 12px 0 2px; }
 
-      .msg-row { display: flex; animation: msgIn 160ms ease-out; }
+      .msg-row { display: flex; }
       .msg-row.mine { justify-content: flex-end; }
       .msg-row.theirs { justify-content: flex-start; }
       .msg-row.grouped { margin-top: -6px; }
       .msg-system-row {
         display: flex; justify-content: center; align-items: center;
-        margin: 6px 0; animation: msgIn 160ms ease-out;
+        margin: 6px 0;
       }
+      .msg-row.is-entering,
+      .msg-system-row.is-entering { animation: msgIn 160ms ease-out; }
       .msg-system-bubble {
         display: inline-flex; align-items: center; justify-content: center;
         max-width: min(86%, 440px); padding: 4px 12px; border-radius: 999px;
@@ -1838,6 +1838,7 @@ Minimum version required to store current data is: `+i+`.
       function googleLogoEl() {
         const span = document.createElement('span');
         span.setAttribute('aria-hidden', 'true');
+        span.dataset.iconKey = '__google__';
         span.style.display = 'inline-flex';
         span.style.alignItems = 'center';
         span.style.justifyContent = 'center';
@@ -1894,6 +1895,7 @@ Minimum version required to store current data is: `+i+`.
       function iconEl(name, color) {
         const span = document.createElement('span');
         span.setAttribute('aria-hidden', 'true');
+        span.dataset.iconKey = `${name}:${color || ''}`;
         span.style.display = 'inline-flex';
         span.style.alignItems = 'center';
         span.style.justifyContent = 'center';
@@ -1904,14 +1906,31 @@ Minimum version required to store current data is: `+i+`.
 
       function h(tag, attrs, ...children) {
         const node = document.createElement(tag);
+        const tagLower = String(tag).toLowerCase();
         if (attrs) {
           for (const [k, v] of Object.entries(attrs)) {
             if (v === null || v === undefined || v === false) continue;
             if (k === 'className') node.className = v;
             else if (k === 'text') node.textContent = v;
             else if (k === 'html') node.innerHTML = v;
-            else if (k.startsWith('on') && typeof v === 'function') {
-              node.addEventListener(k.slice(2).toLowerCase(), v);
+            else if (k === 'value' && (tagLower === 'input' || tagLower === 'textarea' || tagLower === 'select')) {
+              node.value = String(v);
+              if (tagLower === 'input') node.setAttribute('value', String(v));
+            } else if (k === 'checked' && tagLower === 'input') {
+              node.checked = Boolean(v);
+              if (v) node.setAttribute('checked', '');
+            } else if (k.startsWith('on') && typeof v === 'function') {
+              const evName = k.slice(2).toLowerCase();
+              if (!node.__ev) node.__ev = {};
+              if (!node.__evWrap) node.__evWrap = {};
+              node.__ev[evName] = v;
+              if (!node.__evWrap[evName]) {
+                node.__evWrap[evName] = (e) => {
+                  const fn = node.__ev && node.__ev[evName];
+                  if (fn) return fn(e);
+                };
+                node.addEventListener(evName, node.__evWrap[evName]);
+              }
             } else if (v === true) {
               node.setAttribute(k, '');
             } else {
@@ -2484,6 +2503,7 @@ Minimum version required to store current data is: `+i+`.
       function createQrFrame(uri, sizePx = 132) {
         const frame = document.createElement('div');
         frame.className = 'tfa-qr-frame';
+        frame.dataset.qrKey = `${uri}:${sizePx}`;
         const svgMarkup = buildQrSvgSync(uri, sizePx);
         if (svgMarkup) {
           frame.innerHTML = svgMarkup;
@@ -7339,6 +7359,7 @@ Minimum version required to store current data is: `+i+`.
                 'button',
                 {
                   type: 'button',
+                  'data-key': `conv:${conv.id}`,
                   className: `conv-item ${isSelected ? `active ${toneClass}` : ''}`,
                   onClick: () => openConversationById(conv.id),
                 },
@@ -7713,7 +7734,7 @@ Minimum version required to store current data is: `+i+`.
               const heading = formatDateHeading(msg.createdAt);
               const dateChanged = heading !== prevDate;
               if (dateChanged) {
-                msgInner.appendChild(h('div', { className: 'date-divider', text: heading }));
+                msgInner.appendChild(h('div', { className: 'date-divider', 'data-key': `date:${heading}`, text: heading }));
                 prevDate = heading;
               }
               if (msg.systemEvent) {
@@ -7724,10 +7745,11 @@ Minimum version required to store current data is: `+i+`.
                 } else if (msg.systemEvent.type === 'user_unblocked') {
                   activeBlockNoticeActors.delete(normalizeUsername(msg.systemEvent.actor));
                 }
+                const sysKey = `sys:${msg.clientMsgId || msg.id}`;
                 msgInner.appendChild(
                   h(
                     'div',
-                    { className: 'msg-system-row', role: 'status' },
+                    { className: 'msg-system-row', role: 'status', 'data-key': sysKey },
                     h('span', { className: 'msg-system-bubble', text: formatSystemEventText(msg.systemEvent, activeConv) }),
                   ),
                 );
@@ -8015,7 +8037,7 @@ Minimum version required to store current data is: `+i+`.
                 msgInner.appendChild(
                   h(
                     'div',
-                    { className: 'msg-system-row', role: 'status' },
+                    { className: 'msg-system-row', role: 'status', 'data-key': 'sys-fb-me' },
                     h('span', {
                       className: 'msg-system-bubble',
                       text: formatSystemEventText({ type: 'user_blocked', actor: myUsernameNorm }, activeConv),
@@ -8027,7 +8049,7 @@ Minimum version required to store current data is: `+i+`.
                 msgInner.appendChild(
                   h(
                     'div',
-                    { className: 'msg-system-row', role: 'status' },
+                    { className: 'msg-system-row', role: 'status', 'data-key': 'sys-fb-peer' },
                     h('span', {
                       className: 'msg-system-bubble',
                       text: formatSystemEventText({ type: 'user_blocked', actor: peerUsernameNorm }, activeConv),
@@ -8849,6 +8871,7 @@ Minimum version required to store current data is: `+i+`.
               'div',
               {
                 className: 'modal-backdrop',
+                'data-key': 'modal-new-chat',
                 role: 'dialog',
                 'aria-modal': 'true',
                 onClick: (e) => { if (e.target === e.currentTarget) { state.newChatOpen = false; render(); } },
@@ -8996,9 +9019,12 @@ Minimum version required to store current data is: `+i+`.
           );
           setTimeout(() => {
             renderSearchResultsOnly();
-            if (!document.activeElement || !document.getElementById('root').contains(document.activeElement)) {
-              if (isGroupMode && !state.groupName && groupNameInput) groupNameInput.focus();
-              else modalInput.focus();
+            const rootEl = document.getElementById('root');
+            if (!document.activeElement || !rootEl || !rootEl.contains(document.activeElement)) {
+              const curName = document.getElementById('group-name-input');
+              const curSearch = document.getElementById('modal-search-input');
+              if (isGroupMode && !state.groupName && curName) curName.focus();
+              else if (curSearch) curSearch.focus();
             }
           }, 0);
         }
@@ -9118,6 +9144,7 @@ Minimum version required to store current data is: `+i+`.
               'div',
               {
                 className: 'modal-backdrop',
+                'data-key': 'modal-settings',
                 role: 'dialog',
                 'aria-modal': 'true',
                 'aria-label': 'Settings',
@@ -9785,6 +9812,7 @@ Minimum version required to store current data is: `+i+`.
                 'div',
                 {
                   className: 'modal-backdrop',
+                  'data-key': 'modal-msg-details',
                   role: 'dialog',
                   'aria-modal': 'true',
                   'aria-label': 'Message details',
@@ -9989,6 +10017,7 @@ Minimum version required to store current data is: `+i+`.
               'div',
               {
                 className: 'modal-backdrop',
+                'data-key': 'modal-group-members',
                 role: 'dialog',
                 'aria-modal': 'true',
                 'aria-label': 'Group members',
@@ -10765,6 +10794,7 @@ Minimum version required to store current data is: `+i+`.
               'div',
               {
                 className: 'modal-backdrop',
+                'data-key': 'modal-group-settings',
                 role: 'dialog',
                 'aria-modal': 'true',
                 'aria-label': 'Group admin panel',
@@ -10905,6 +10935,7 @@ Minimum version required to store current data is: `+i+`.
               'button',
               {
                 type: 'button',
+                'data-key': `toast:${t.convId}:${t.senderUsername}:${t.previewText}`,
                 className: `incoming-toast ${t.convIsPink ? 'tone-pink' : ''}`,
                 onClick: () => {
                   clearTimeout(toastTimer);
@@ -10943,6 +10974,7 @@ Minimum version required to store current data is: `+i+`.
                 'div',
                 {
                   className: 'modal-backdrop',
+                  'data-key': 'modal-dm-block',
                   role: 'dialog',
                   'aria-modal': 'true',
                   'aria-label': `Block ${peerHandle}`,
@@ -11272,35 +11304,228 @@ Minimum version required to store current data is: `+i+`.
         );
       }
 
+      const IMPERATIVE_CONTAINER_IDS = new Set([
+        'reg-username-suffix',
+        'reg-username-helper',
+        'modal-search-results',
+      ]);
+      let lastAnimConvId = null;
+      let lastAnimSeeded = false;
+      let seenAnimRowKeys = new Set();
+      let enteringRowUntil = new Map();
+
+      function getNodeKey(node) {
+        if (!node || node.nodeType !== 1) return '';
+        return node.getAttribute('data-key') || node.getAttribute('data-msg-id') || '';
+      }
+
+      function canMorphPair(oldNode, newNode) {
+        if (!oldNode || !newNode || oldNode.nodeType !== newNode.nodeType) return false;
+        if (oldNode.nodeType === 3) return true;
+        if (oldNode.nodeType !== 1) return false;
+        if (oldNode.tagName !== newNode.tagName) return false;
+        const oldKey = getNodeKey(oldNode);
+        const newKey = getNodeKey(newNode);
+        if (oldKey !== newKey) return false;
+        return true;
+      }
+
+      function morphEvents(oldEl, newEl) {
+        const oldEv = oldEl.__ev;
+        const newEv = newEl.__ev;
+        if (!oldEv && !newEv) return;
+        if (!oldEl.__ev) oldEl.__ev = {};
+        if (!oldEl.__evWrap) oldEl.__evWrap = {};
+        if (oldEv) {
+          for (const evName of Object.keys(oldEv)) {
+            if (!newEv || !newEv[evName]) {
+              delete oldEl.__ev[evName];
+            }
+          }
+        }
+        if (newEv) {
+          for (const evName of Object.keys(newEv)) {
+            oldEl.__ev[evName] = newEv[evName];
+            if (!oldEl.__evWrap[evName]) {
+              oldEl.__evWrap[evName] = (e) => {
+                const fn = oldEl.__ev && oldEl.__ev[evName];
+                if (fn) return fn(e);
+              };
+              oldEl.addEventListener(evName, oldEl.__evWrap[evName]);
+            }
+          }
+        }
+      }
+
+      function morphAttrs(oldEl, newEl) {
+        const oldAttrs = oldEl.attributes;
+        for (let i = oldAttrs.length - 1; i >= 0; i--) {
+          const name = oldAttrs[i].name;
+          if (!newEl.hasAttribute(name)) {
+            oldEl.removeAttribute(name);
+          }
+        }
+        const newAttrs = newEl.attributes;
+        for (let i = 0; i < newAttrs.length; i++) {
+          const name = newAttrs[i].name;
+          const val = newAttrs[i].value;
+          if (oldEl.getAttribute(name) !== val) {
+            oldEl.setAttribute(name, val);
+          }
+        }
+        const tag = oldEl.tagName;
+        if (tag === 'INPUT') {
+          if (oldEl.type !== 'file' && oldEl.value !== newEl.value) {
+            oldEl.value = newEl.value;
+          }
+          if (oldEl.type === 'checkbox' || oldEl.type === 'radio') {
+            if (oldEl.checked !== newEl.checked) oldEl.checked = newEl.checked;
+          }
+          if (oldEl.disabled !== newEl.disabled) oldEl.disabled = newEl.disabled;
+        } else if (tag === 'TEXTAREA') {
+          if (oldEl.value !== newEl.value) oldEl.value = newEl.value;
+          if (oldEl.disabled !== newEl.disabled) oldEl.disabled = newEl.disabled;
+        } else if (tag === 'SELECT') {
+          if (oldEl.value !== newEl.value) oldEl.value = newEl.value;
+          if (oldEl.disabled !== newEl.disabled) oldEl.disabled = newEl.disabled;
+        } else if (tag === 'BUTTON' && oldEl.disabled !== newEl.disabled) {
+          oldEl.disabled = newEl.disabled;
+        }
+        morphEvents(oldEl, newEl);
+      }
+
+      function morphChildren(oldParent, newParent) {
+        const newChildren = Array.from(newParent.childNodes);
+        const oldKeyMap = new Map();
+        for (let i = 0; i < oldParent.childNodes.length; i++) {
+          const child = oldParent.childNodes[i];
+          const k = getNodeKey(child);
+          if (k && !oldKeyMap.has(k)) oldKeyMap.set(k, child);
+        }
+        for (let i = 0; i < newChildren.length; i++) {
+          const newChild = newChildren[i];
+          const newKey = getNodeKey(newChild);
+          const curOld = oldParent.childNodes[i] || null;
+          if (newKey) {
+            const match = oldKeyMap.get(newKey);
+            if (match && match.tagName === newChild.tagName) {
+              oldKeyMap.delete(newKey);
+              if (match !== curOld) {
+                oldParent.insertBefore(match, curOld);
+              }
+              morphNode(match, newChild);
+            } else {
+              oldParent.insertBefore(newChild, curOld);
+            }
+          } else if (curOld && !getNodeKey(curOld) && canMorphPair(curOld, newChild)) {
+            morphNode(curOld, newChild);
+          } else {
+            oldParent.insertBefore(newChild, curOld);
+          }
+        }
+        while (oldParent.childNodes.length > newChildren.length) {
+          oldParent.removeChild(oldParent.lastChild);
+        }
+      }
+
+      function morphNode(oldNode, newNode) {
+        if (oldNode.nodeType === 3 && newNode.nodeType === 3) {
+          if (oldNode.nodeValue !== newNode.nodeValue) {
+            oldNode.nodeValue = newNode.nodeValue;
+          }
+          return oldNode;
+        }
+        if (!canMorphPair(oldNode, newNode)) {
+          if (oldNode.parentNode) oldNode.parentNode.replaceChild(newNode, oldNode);
+          return newNode;
+        }
+        if (oldNode.dataset && newNode.dataset) {
+          if (oldNode.dataset.iconKey && oldNode.dataset.iconKey === newNode.dataset.iconKey) {
+            return oldNode;
+          }
+          if (oldNode.dataset.qrKey && oldNode.dataset.qrKey === newNode.dataset.qrKey) {
+            return oldNode;
+          }
+        }
+        if (oldNode.namespaceURI === 'http://www.w3.org/2000/svg') {
+          if (oldNode.outerHTML !== newNode.outerHTML && oldNode.parentNode) {
+            oldNode.parentNode.replaceChild(newNode, oldNode);
+            return newNode;
+          }
+          return oldNode;
+        }
+        morphAttrs(oldNode, newNode);
+        const tag = oldNode.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') {
+          return oldNode;
+        }
+        if (oldNode.id && IMPERATIVE_CONTAINER_IDS.has(oldNode.id) && newNode.childNodes.length === 0) {
+          return oldNode;
+        }
+        morphChildren(oldNode, newNode);
+        return oldNode;
+      }
+
+      function applyOneShotRowAnimations(tree) {
+        const convId = state.activeConvId || null;
+        if (convId !== lastAnimConvId) {
+          lastAnimConvId = convId;
+          lastAnimSeeded = false;
+          seenAnimRowKeys = new Set();
+          enteringRowUntil = new Map();
+        }
+        if (!convId || !tree) return;
+        const rows = tree.querySelectorAll('.msg-row, .msg-system-row');
+        if (!lastAnimSeeded) {
+          for (const row of rows) {
+            const k = getNodeKey(row);
+            if (k) seenAnimRowKeys.add(k);
+          }
+          if (!state.loadingMessages) {
+            lastAnimSeeded = true;
+          }
+          return;
+        }
+        const now = Date.now();
+        for (const [k, until] of enteringRowUntil.entries()) {
+          if (until <= now) enteringRowUntil.delete(k);
+        }
+        for (const row of rows) {
+          const k = getNodeKey(row);
+          if (!k) continue;
+          if (!seenAnimRowKeys.has(k)) {
+            seenAnimRowKeys.add(k);
+            enteringRowUntil.set(k, now + 260);
+            row.classList.add('is-entering');
+          } else if (enteringRowUntil.has(k)) {
+            row.classList.add('is-entering');
+          }
+        }
+      }
+
       function render() {
         const root = document.getElementById('root');
-        const active = document.activeElement;
-        const restoreId =
-          active && root.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')
-            ? active.id
-            : '';
-        const selStart = restoreId && typeof active.selectionStart === 'number' ? active.selectionStart : null;
-        const selEnd = restoreId && typeof active.selectionEnd === 'number' ? active.selectionEnd : null;
-        root.textContent = '';
-        root.appendChild(
+        const nextTree =
           state.locked && state.lockedUser
             ? renderLockedScreen()
             : state.user && state.keyBundle
               ? renderWorkspace()
-              : renderAuth(),
-        );
-        if (restoreId) {
-          const next = document.getElementById(restoreId);
-          if (next) {
-            next.focus();
-            if (selStart !== null && selEnd !== null && typeof next.setSelectionRange === 'function') {
-              try {
-                next.setSelectionRange(selStart, selEnd);
-              } catch {
-                // ignore input types that do not support selection ranges
-              }
-            }
-          }
+              : renderAuth();
+
+        applyOneShotRowAnimations(nextTree);
+
+        const curChild = root.firstChild;
+        if (
+          curChild &&
+          root.childNodes.length === 1 &&
+          curChild.nodeType === 1 &&
+          nextTree.nodeType === 1 &&
+          curChild.tagName === nextTree.tagName &&
+          (curChild.className.split(' ')[0] || '') === (nextTree.className.split(' ')[0] || '')
+        ) {
+          morphNode(curChild, nextTree);
+        } else {
+          root.replaceChildren(nextTree);
         }
       }
 
