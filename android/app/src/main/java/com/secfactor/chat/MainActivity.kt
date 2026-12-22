@@ -175,17 +175,18 @@ class MainActivity : AppCompatActivity() {
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
-                view: WebView,
-                request: WebResourceRequest
+                view: WebView?,
+                request: WebResourceRequest?
             ): WebResourceResponse? {
-                return assetLoader.shouldInterceptRequest(request.url)
+                val url = request?.url ?: return null
+                return assetLoader.shouldInterceptRequest(url)
             }
 
             override fun shouldOverrideUrlLoading(
-                view: WebView,
-                request: WebResourceRequest
+                view: WebView?,
+                request: WebResourceRequest?
             ): Boolean {
-                val url = request.url ?: return false
+                val url = request?.url ?: return false
                 if (url.scheme == "https" && url.host == VIRTUAL_HOST) {
                     return false
                 }
@@ -200,15 +201,16 @@ class MainActivity : AppCompatActivity() {
 
         webView.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
-                webView: WebView,
-                filePathCallback: ValueCallback<Array<Uri>>,
-                fileChooserParams: FileChooserParams
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
             ): Boolean {
                 this@MainActivity.filePathCallback?.onReceiveValue(null)
+                if (filePathCallback == null) return false
                 this@MainActivity.filePathCallback = filePathCallback
                 isAwaitingExternalActivity = true
                 return try {
-                    val rawMimeTypes = fileChooserParams.acceptTypes
+                    val rawMimeTypes = fileChooserParams?.acceptTypes
                         ?.map { it.trim() }
                         ?.filter { it.isNotBlank() && it.contains("/") }
                         .orEmpty()
