@@ -119,7 +119,7 @@
         },
         "participants": {
           "type": "array",
-          "description": "Bounded sorted array of lowercase usernames (2 for 1:1, 2 to 30 for groups)."
+          "description": "Bounded sorted array of lowercase usernames (2 for 1:1, 1 to 30 for groups after leaves; 2 to 30 on creation)."
         },
         "createdAt": {
           "type": "string",

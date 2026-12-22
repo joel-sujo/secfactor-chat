@@ -488,6 +488,33 @@
       .msg-row.mine { justify-content: flex-end; }
       .msg-row.theirs { justify-content: flex-start; }
       .msg-row.grouped { margin-top: -6px; }
+      .msg-system-row {
+        display: flex; justify-content: center; align-items: center;
+        margin: 6px 0; animation: msgIn 160ms ease-out;
+      }
+      .msg-system-bubble {
+        display: inline-flex; align-items: center; justify-content: center;
+        max-width: min(86%, 440px); padding: 4px 12px; border-radius: 999px;
+        background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.075);
+        color: var(--ink-subtle); font-size: 11.5px; font-weight: 500;
+        line-height: 1.4; letter-spacing: 0.005em; text-align: center; word-break: break-word;
+      }
+      .chat-menu-item.danger { color: #fca5a5; }
+      .chat-menu-item.danger:hover { background: var(--err-bg); }
+      .chat-menu-item.danger .chat-menu-item-main span:last-child { color: #fca5a5; }
+      .leave-group-section {
+        margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line);
+      }
+      .leave-group-box {
+        margin-top: 8px; border-radius: 8px; padding: 12px;
+        background: var(--canvas); border: 1px solid var(--line);
+      }
+      .leave-group-box.warn {
+        border-color: rgba(245, 185, 113, 0.34); background: rgba(245, 185, 113, 0.06);
+      }
+      .leave-group-warn-text {
+        margin: 0; font-size: 12.5px; line-height: 1.45; color: #f5b971; font-weight: 500;
+      }
 
       .bubble { max-width: 85%; border-radius: 16px; padding: 9px 13px; }
       @media (min-width: 640px) { .bubble { max-width: 68%; padding: 10px 14px; } }
@@ -1302,6 +1329,35 @@ Minimum version required to store current data is: `+i+`.
         const actor = normalizeUsername(rawUsername || (state.user && state.user.username));
         if (!actor) return false;
         return getGroupAdmins(conv).includes(actor);
+      }
+      function getOtherGroupAdminCount(conv, rawUsername) {
+        if (!conv || conv.type !== 'group') return 0;
+        const actor = normalizeUsername(rawUsername || (state.user && state.user.username));
+        return getGroupAdmins(conv).filter((a) => a !== actor).length;
+      }
+      const SYS_EVENT_PREFIX = '__SECFACTOR_SYS__:';
+      function encodeSystemEvent(type, actorUsername) {
+        return `${SYS_EVENT_PREFIX}${JSON.stringify({ type, actor: normalizeUsername(actorUsername) })}`;
+      }
+      function parseSystemEvent(plaintext) {
+        if (typeof plaintext !== 'string' || !plaintext.startsWith(SYS_EVENT_PREFIX)) return null;
+        try {
+          const parsed = JSON.parse(plaintext.slice(SYS_EVENT_PREFIX.length));
+          if (parsed && parsed.type === 'member_left' && typeof parsed.actor === 'string' && parsed.actor.trim()) {
+            return { type: 'member_left', actor: normalizeUsername(parsed.actor) };
+          }
+        } catch {
+          return null;
+        }
+        return null;
+      }
+      function formatSystemEventText(sysEvent) {
+        if (!sysEvent) return '';
+        if (sysEvent.type === 'member_left') {
+          const isMe = state.user && normalizeUsername(state.user.username) === sysEvent.actor;
+          return isMe ? 'You left the group' : `${formatHandle(sysEvent.actor)} left the group`;
+        }
+        return '';
       }
       function convHasGoogleAccount(conv) {
         if (!conv) return isGoogleAccount(state.user);
@@ -2249,8 +2305,8 @@ Minimum version required to store current data is: `+i+`.
             if (u) participantSet.add(u);
           }
           const participants = Array.from(participantSet).sort();
-          if (participants.length < 2) {
-            throw new Error('Group chats must have at least 2 members.');
+          if (participants.length < 1) {
+            throw new Error('Group chats must have at least 1 member.');
           }
           if (participants.length > MAX_GROUP_MEMBERS) {
             throw new Error(`Group chats are limited to ${MAX_GROUP_MEMBERS} members.`);
@@ -2363,6 +2419,118 @@ Minimum version required to store current data is: `+i+`.
               throw err;
             }
             handleFirestoreError(err, OperationType.DELETE, path);
+          }
+        },
+
+        async leaveGroupConversation(convId, actorUsername) {
+          const database = await ensureDb();
+          const actor = normalizeUsername(actorUsername);
+          const convRef = doc(database, 'conversations', convId);
+          const path = `conversations/${convId}`;
+          const normalizeList = (arr) => {
+            const set = new Set();
+            for (const item of Array.isArray(arr) ? arr : []) {
+              const u = normalizeUsername(item);
+              if (u) set.add(u);
+            }
+            return Array.from(set).sort();
+          };
+          try {
+            const initialSnap = await getDoc(convRef);
+            if (!initialSnap.exists()) return { left: true, alreadyGone: true };
+            const initialData = initialSnap.data();
+            if (initialData.type !== 'group') {
+              throw new Error('You can only leave group chats.');
+            }
+            const initialParticipants = normalizeList(initialData.participants);
+            if (!initialParticipants.includes(actor)) {
+              return { left: true, alreadyGone: true };
+            }
+            const initialAdmins =
+              Array.isArray(initialData.admins) && initialData.admins.length > 0
+                ? normalizeList(initialData.admins)
+                : initialData.createdBy
+                  ? [normalizeUsername(initialData.createdBy)]
+                  : [];
+            if (initialAdmins.includes(actor)) {
+              const otherAdmins = initialAdmins.filter((a) => a !== actor);
+              if (otherAdmins.length < 1) {
+                throw new Error('Promote another member to admin before leaving this group.');
+              }
+            }
+            const notifyTargets = initialParticipants.filter((p) => p !== actor);
+            // Send an E2EE system leave event to remaining members while actor is still in participants.
+            if (notifyTargets.length > 0 && state.keyBundle && state.keyBundle.encPrivateKey) {
+              try {
+                const clientMsgId = createClientMsgId();
+                const sysPlaintext = encodeSystemEvent('member_left', actor);
+                const recipientEnvelopes = [];
+                for (const targetUsername of notifyTargets) {
+                  const memberRec = await getPeerPublicUser(targetUsername).catch(() => null);
+                  if (!memberRec || !memberRec.encPublicKey) continue;
+                  const encrypted = await encryptMessage({
+                    plaintext: sysPlaintext,
+                    myEncPrivateKey: state.keyBundle.encPrivateKey,
+                    peerEncPublicKey: memberRec.encPublicKey,
+                    conversationId: convId,
+                    senderUsername: actor,
+                    recipientUsername: targetUsername,
+                    clientMsgId,
+                  });
+                  recipientEnvelopes.push({
+                    recipientUsername: targetUsername,
+                    relayDocId: createClientMsgId(),
+                    encrypted,
+                  });
+                }
+                if (recipientEnvelopes.length > 0) {
+                  await fb.sendGroupEncryptedMessage(convId, actor, recipientEnvelopes, clientMsgId);
+                }
+              } catch (notifyErr) {
+                console.warn('Could not send encrypted leave notice:', notifyErr);
+              }
+            }
+            // Re-verify live participants and admin count atomically before removing actor.
+            await runTransaction(database, async (tx) => {
+              const snap = await tx.get(convRef);
+              if (!snap.exists()) return;
+              const existing = snap.data();
+              if (existing.type !== 'group') {
+                throw new Error('You can only leave group chats.');
+              }
+              const liveParticipants = normalizeList(existing.participants);
+              if (!liveParticipants.includes(actor)) return;
+              const liveAdmins =
+                Array.isArray(existing.admins) && existing.admins.length > 0
+                  ? normalizeList(existing.admins)
+                  : existing.createdBy
+                    ? [normalizeUsername(existing.createdBy)]
+                    : [];
+              const nextAdmins = liveAdmins.filter((a) => a !== actor && liveParticipants.includes(a));
+              if (liveAdmins.includes(actor) && nextAdmins.length < 1) {
+                throw new Error('Promote another member to admin before leaving this group.');
+              }
+              const nextParticipants = liveParticipants.filter((p) => p !== actor);
+              if (nextParticipants.length < 1) {
+                throw new Error('Promote another member to admin before leaving this group.');
+              }
+              tx.update(convRef, {
+                participants: nextParticipants,
+                admins: nextAdmins,
+              });
+            });
+            return { left: true };
+          } catch (err) {
+            if (
+              err &&
+              typeof err.message === 'string' &&
+              (err.message.includes('admin') ||
+                err.message.includes('group chat') ||
+                err.message.includes('leave'))
+            ) {
+              throw err;
+            }
+            handleFirestoreError(err, OperationType.UPDATE, path);
           }
         },
 
@@ -3122,6 +3290,9 @@ Minimum version required to store current data is: `+i+`.
         groupSettingsError: '',
         groupDeleteConfirming: false,
         deletingGroup: false,
+        groupLeaveConfirming: false,
+        leavingGroup: false,
+        groupLeaveError: '',
         groupMembersOpen: false,
         groupMembersFilter: '',
       };
@@ -3422,6 +3593,9 @@ Minimum version required to store current data is: `+i+`.
         state.groupSettingsSaving = false;
         state.groupDeleteConfirming = false;
         state.deletingGroup = false;
+        state.groupLeaveConfirming = false;
+        state.leavingGroup = false;
+        state.groupLeaveError = '';
         state.groupMembersOpen = false;
         state.groupMembersFilter = '';
         clearTimeout(groupSearchTimer);
@@ -3637,11 +3811,13 @@ Minimum version required to store current data is: `+i+`.
             recipientUsername: msg.recipientUsername,
             clientMsgId: msg.clientMsgId,
           });
-          return { ...msg, plaintext, decryptionError: null };
+          const systemEvent = parseSystemEvent(plaintext);
+          return { ...msg, plaintext, systemEvent, decryptionError: null };
         } catch {
           return {
             ...msg,
             plaintext: '',
+            systemEvent: null,
             decryptionError: 'Unable to verify or decrypt this message with your current key.',
           };
         }
@@ -3653,6 +3829,7 @@ Minimum version required to store current data is: `+i+`.
       }
 
       function formatPreviewText(conv, decMsg) {
+        if (decMsg.systemEvent) return formatSystemEventText(decMsg.systemEvent);
         const body = decMsg.decryptionError ? 'Could not decrypt message' : decMsg.plaintext;
         if (conv.type === 'group') {
           const prefix =
@@ -3755,7 +3932,7 @@ Minimum version required to store current data is: `+i+`.
                     peersMap[u] = userRec;
                   }
                 }
-                if (members.length < 2) continue;
+                if (members.length < 1) continue;
                 const gName = data.name || 'Group chat';
                 const convAdmins =
                   Array.isArray(data.admins) && data.admins.length > 0
@@ -3828,6 +4005,9 @@ Minimum version required to store current data is: `+i+`.
                 state.groupSettingsConvId = null;
                 state.groupDeleteConfirming = false;
                 state.deletingGroup = false;
+                state.groupLeaveConfirming = false;
+                state.leavingGroup = false;
+                state.groupLeaveError = '';
                 state.groupMembersOpen = false;
                 state.msgDetailsId = null;
               } else if (updatedActive.type === 'group') {
@@ -3899,7 +4079,11 @@ Minimum version required to store current data is: `+i+`.
                     conv.id !== state.activeConvId
                   ) {
                     const dec = await decryptOne(latestIncoming, conv);
-                    const previewText = dec.decryptionError ? 'Could not decrypt message' : dec.plaintext;
+                    const previewText = dec.systemEvent
+                      ? formatSystemEventText(dec.systemEvent)
+                      : dec.decryptionError
+                        ? 'Could not decrypt message'
+                        : dec.plaintext;
                     state.unreadCounts[conv.id] = (state.unreadCounts[conv.id] || 0) + 1;
                     syncDocumentTitle();
                     const senderRec = conv.peersMap && conv.peersMap[latestIncoming.senderUsername];
@@ -3958,6 +4142,9 @@ Minimum version required to store current data is: `+i+`.
         state.groupSettingsError = '';
         state.groupDeleteConfirming = false;
         state.deletingGroup = false;
+        state.groupLeaveConfirming = false;
+        state.leavingGroup = false;
+        state.groupLeaveError = '';
         state.groupMembersOpen = false;
         state.groupMembersFilter = '';
         state.msgDetailsId = null;
@@ -4089,6 +4276,9 @@ Minimum version required to store current data is: `+i+`.
         state.groupSettingsSaving = false;
         state.groupDeleteConfirming = false;
         state.deletingGroup = false;
+        state.groupLeaveConfirming = false;
+        state.leavingGroup = false;
+        state.groupLeaveError = '';
         state.groupMembersOpen = false;
         state.groupMembersFilter = '';
         clearTimeout(groupSearchTimer);
@@ -4381,19 +4571,70 @@ Minimum version required to store current data is: `+i+`.
       }
 
       function closeGroupMembersModal() {
+        if (state.leavingGroup) return;
         state.groupMembersOpen = false;
         state.groupMembersFilter = '';
+        state.groupLeaveConfirming = false;
+        state.groupLeaveError = '';
         render();
       }
 
-      function openGroupMembersModal() {
+      function openGroupMembersModal(startLeaveConfirm) {
         state.groupMembersOpen = true;
         state.groupMembersFilter = '';
+        state.groupLeaveConfirming = Boolean(startLeaveConfirm);
+        state.leavingGroup = false;
+        state.groupLeaveError = '';
         render();
+      }
+
+      async function leaveGroupById(targetConvId) {
+        if (state.leavingGroup || !state.user || !targetConvId) return;
+        const actor = state.user.username;
+        state.leavingGroup = true;
+        state.groupLeaveError = '';
+        state.groupSettingsError = '';
+        render();
+        try {
+          await groupUpdateQueue.catch(() => {});
+          await fb.leaveGroupConversation(targetConvId, actor);
+          await vaultDeleteConversationMessages(actor, targetConvId).catch(() => {});
+          if (state.activeConvId === targetConvId) {
+            if (unsubMessages) {
+              unsubMessages();
+              unsubMessages = null;
+            }
+            state.activeConvId = null;
+            state.messages = [];
+            state.chatMenuOpen = false;
+            state.securityOpen = false;
+            state.msgDetailsId = null;
+          }
+          state.conversations = state.conversations.filter((c) => c.id !== targetConvId);
+          delete state.previews[targetConvId];
+          delete state.unreadCounts[targetConvId];
+          state.groupMembersOpen = false;
+          state.groupMembersFilter = '';
+          state.groupSettingsOpen = false;
+          state.groupSettingsConvId = null;
+          state.groupDeleteConfirming = false;
+          state.deletingGroup = false;
+          state.groupLeaveConfirming = false;
+          state.leavingGroup = false;
+          state.groupLeaveError = '';
+          syncDocumentTitle();
+          render();
+        } catch (err) {
+          state.leavingGroup = false;
+          const msg = formatGroupAdminError(err);
+          state.groupLeaveError = msg;
+          if (state.groupSettingsOpen) state.groupSettingsError = msg;
+          render();
+        }
       }
 
       function closeGroupSettingsModal() {
-        if (state.deletingGroup) return;
+        if (state.deletingGroup || state.leavingGroup) return;
         const inputEl = document.getElementById('group-settings-name-input');
         if (inputEl && state.groupSettingsConvId) {
           const conv = state.conversations.find((c) => c.id === state.groupSettingsConvId);
@@ -4433,6 +4674,9 @@ Minimum version required to store current data is: `+i+`.
         state.groupSettingsError = '';
         state.groupDeleteConfirming = false;
         state.deletingGroup = false;
+        state.groupLeaveConfirming = false;
+        state.leavingGroup = false;
+        state.groupLeaveError = '';
         render();
       }
 
@@ -4464,6 +4708,9 @@ Minimum version required to store current data is: `+i+`.
         state.groupSettingsError = '';
         state.groupDeleteConfirming = false;
         state.deletingGroup = false;
+        state.groupLeaveConfirming = false;
+        state.leavingGroup = false;
+        state.groupLeaveError = '';
         render();
         triggerGroupSettingsSearch('');
       }
@@ -4521,8 +4768,8 @@ Minimum version required to store current data is: `+i+`.
           if (u && !dedupMembersMap.has(u)) dedupMembersMap.set(u, m);
         }
         const nextMembers = Array.from(dedupMembersMap.values());
-        if (nextMembers.length < 2) {
-          state.groupSettingsError = 'Group chats must have at least 2 members.';
+        if (nextMembers.length < 1) {
+          state.groupSettingsError = 'Group chats must have at least 1 member.';
           render();
           return;
         }
@@ -5990,6 +6237,18 @@ Minimum version required to store current data is: `+i+`.
                 msgInner.appendChild(h('div', { className: 'date-divider', text: heading }));
                 prevDate = heading;
               }
+              if (msg.systemEvent) {
+                prevSender = '';
+                prevTimeMs = 0;
+                msgInner.appendChild(
+                  h(
+                    'div',
+                    { className: 'msg-system-row', role: 'status' },
+                    h('span', { className: 'msg-system-bubble', text: formatSystemEventText(msg.systemEvent) }),
+                  ),
+                );
+                continue;
+              }
               const msgTimeMs = new Date(msg.createdAt).getTime() || 0;
               const isGrouped =
                 !dateChanged &&
@@ -6366,6 +6625,27 @@ Minimum version required to store current data is: `+i+`.
                             text: state.inspectCiphertext ? 'On' : 'Off',
                           }),
                         ),
+                        isGroup ? h('div', { className: 'chat-menu-sep', role: 'separator' }) : null,
+                        isGroup
+                          ? h(
+                              'button',
+                              {
+                                type: 'button',
+                                role: 'menuitem',
+                                className: 'chat-menu-item danger',
+                                onClick: () => {
+                                  state.chatMenuOpen = false;
+                                  openGroupMembersModal(true);
+                                },
+                              },
+                              h(
+                                'span',
+                                { className: 'chat-menu-item-main' },
+                                iconEl('logout'),
+                                h('span', { text: 'Leave group' }),
+                              ),
+                            )
+                          : null,
                       )
                     : null,
                 ),
@@ -7929,6 +8209,111 @@ Minimum version required to store current data is: `+i+`.
                       ? [h('div', { className: 'empty-mini', style: 'padding:28px 12px;' }, h('p', { text: 'No matching members' }))]
                       : filteredMembers.map(buildMemberRow)),
                   ),
+                  (() => {
+                    const meIsAdmin = isGroupAdmin(activeConv);
+                    const otherAdminCount = getOtherGroupAdminCount(activeConv);
+                    const blockedAsSoleAdmin = meIsAdmin && otherAdminCount < 1;
+                    return h(
+                      'div',
+                      { className: 'leave-group-section' },
+                      state.groupLeaveError
+                        ? h('div', { className: 'alert alert-err', role: 'alert', style: 'margin-bottom:10px;' }, iconEl('alert'), h('span', { text: state.groupLeaveError }))
+                        : null,
+                      state.groupLeaveConfirming
+                        ? h(
+                            'div',
+                            { className: `leave-group-box ${blockedAsSoleAdmin ? 'warn' : ''}` },
+                            blockedAsSoleAdmin
+                              ? h(
+                                  'div',
+                                  null,
+                                  h('p', {
+                                    className: 'leave-group-warn-text',
+                                    text: 'You are the only admin in this group. Promote another member to admin before leaving.',
+                                  }),
+                                  h(
+                                    'div',
+                                    { style: 'display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;' },
+                                    h('button', {
+                                      type: 'button',
+                                      className: 'btn-outline',
+                                      style: 'flex:1;min-width:96px;',
+                                      text: 'Close',
+                                      onClick: () => {
+                                        state.groupLeaveConfirming = false;
+                                        state.groupLeaveError = '';
+                                        render();
+                                      },
+                                    }),
+                                    h('button', {
+                                      type: 'button',
+                                      className: 'btn-soft',
+                                      style: 'flex:1.4;min-width:130px;',
+                                      text: 'Manage admins',
+                                      onClick: () => {
+                                        state.groupLeaveConfirming = false;
+                                        state.groupLeaveError = '';
+                                        closeGroupMembersModal();
+                                        openGroupSettingsModal(activeConv);
+                                      },
+                                    }),
+                                  ),
+                                )
+                              : h(
+                                  'div',
+                                  null,
+                                  h('p', {
+                                    style: 'margin:0 0 10px;font-size:12.5px;line-height:1.45;color:var(--ink);font-weight:500;',
+                                    text: `Leave "${activeConv.title}"? You will stop receiving new messages from this group.`,
+                                  }),
+                                  h(
+                                    'div',
+                                    { style: 'display:flex;gap:8px;flex-wrap:wrap;' },
+                                    h('button', {
+                                      type: 'button',
+                                      className: 'btn-outline',
+                                      style: 'flex:1;min-width:96px;',
+                                      disabled: state.leavingGroup,
+                                      text: 'Cancel',
+                                      onClick: () => {
+                                        if (state.leavingGroup) return;
+                                        state.groupLeaveConfirming = false;
+                                        state.groupLeaveError = '';
+                                        render();
+                                      },
+                                    }),
+                                    h(
+                                      'button',
+                                      {
+                                        type: 'button',
+                                        className: 'btn-danger-solid',
+                                        style: 'flex:1.4;min-width:130px;',
+                                        disabled: state.leavingGroup,
+                                        onClick: () => leaveGroupById(activeConv.id),
+                                      },
+                                      state.leavingGroup ? iconEl('spinner') : iconEl('logout'),
+                                      h('span', { text: state.leavingGroup ? 'Leaving...' : 'Leave group' }),
+                                    ),
+                                  ),
+                                ),
+                          )
+                        : h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'btn-danger-ghost',
+                              style: 'width:100%;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 14px;',
+                              onClick: () => {
+                                state.groupLeaveConfirming = true;
+                                state.groupLeaveError = '';
+                                render();
+                              },
+                            },
+                            iconEl('logout'),
+                            h('span', { text: 'Leave group' }),
+                          ),
+                    );
+                  })(),
                 ),
               ),
             ),
@@ -8316,6 +8701,85 @@ Minimum version required to store current data is: `+i+`.
                   h('span', { className: 'admin-kv-val mono', style: 'font-size:11.5px;', text: 'ECDH P-256 + AES-256-GCM' }),
                 ),
               ),
+              (() => {
+                const otherAdminCount = state.groupSettingsMembers.filter((m) => {
+                  const u = normalizeUsername(m.username);
+                  return u !== meName && adminSet.has(u);
+                }).length;
+                const blockedAsSoleAdmin = otherAdminCount < 1;
+                return h(
+                  'div',
+                  { className: 'leave-group-section' },
+                  h('p', { style: 'margin:0;font-size:13.5px;font-weight:600;color:var(--ink);', text: 'Leave group' }),
+                  h('p', {
+                    className: 'card-desc',
+                    style: 'font-size:12px;margin-top:4px;',
+                    text: blockedAsSoleAdmin
+                      ? 'You are the only admin. Promote another member to admin before leaving this group.'
+                      : 'Leave this group chat. Other members will see that you left.',
+                  }),
+                  h(
+                    'div',
+                    { className: `leave-group-box ${blockedAsSoleAdmin ? 'warn' : ''}` },
+                    state.groupLeaveConfirming && !blockedAsSoleAdmin
+                      ? h(
+                          'div',
+                          null,
+                          h('p', {
+                            style: 'margin:0 0 10px;font-size:12.5px;line-height:1.45;color:var(--ink);font-weight:500;',
+                            text: `Leave "${activeConv.title}"? You will stop receiving new messages.`,
+                          }),
+                          h(
+                            'div',
+                            { style: 'display:flex;gap:8px;flex-wrap:wrap;' },
+                            h('button', {
+                              type: 'button',
+                              className: 'btn-outline',
+                              style: 'flex:1;min-width:96px;',
+                              disabled: state.leavingGroup,
+                              text: 'Cancel',
+                              onClick: () => {
+                                if (state.leavingGroup) return;
+                                state.groupLeaveConfirming = false;
+                                state.groupLeaveError = '';
+                                render();
+                              },
+                            }),
+                            h(
+                              'button',
+                              {
+                                type: 'button',
+                                className: 'btn-danger-solid',
+                                style: 'flex:1.4;min-width:130px;',
+                                disabled: state.leavingGroup,
+                                onClick: () => leaveGroupById(activeConv.id),
+                              },
+                              state.leavingGroup ? iconEl('spinner') : iconEl('logout'),
+                              h('span', { text: state.leavingGroup ? 'Leaving...' : 'Leave group' }),
+                            ),
+                          ),
+                        )
+                      : h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'btn-danger-ghost',
+                            style: 'width:100%;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 14px;',
+                            disabled: blockedAsSoleAdmin || state.leavingGroup || state.deletingGroup || state.groupSettingsSaving,
+                            title: blockedAsSoleAdmin ? 'Promote another member to admin before leaving this group.' : null,
+                            onClick: () => {
+                              if (blockedAsSoleAdmin) return;
+                              state.groupLeaveConfirming = true;
+                              state.groupLeaveError = '';
+                              render();
+                            },
+                          },
+                          iconEl('logout'),
+                          h('span', { text: blockedAsSoleAdmin ? 'Promote another admin to leave' : 'Leave group' }),
+                        ),
+                  ),
+                );
+              })(),
               h(
                 'div',
                 { className: 'danger-zone' },

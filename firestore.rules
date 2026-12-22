@@ -125,7 +125,7 @@ service cloud.firestore {
 
     function isValidGroupParticipants(p) {
       return p is list
-        && p.size() >= 2
+        && p.size() >= 1
         && p.size() <= 30;
     }
 
@@ -286,6 +286,7 @@ service cloud.firestore {
             && exists(/databases/$(database)/documents/users/$(incoming().participants[0]))
             && exists(/databases/$(database)/documents/users/$(incoming().participants[1])))
           || (isValidGroupConversation(convId, incoming())
+            && incoming().participants.size() >= 2
             && (incoming().createdBy in incoming().participants)
             && (!('admins' in incoming())
               || (incoming().admins.size() == 1 && incoming().admins[0] == incoming().createdBy))
