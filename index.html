@@ -4920,6 +4920,17 @@ Minimum version required to store current data is: `+i+`.
                 if (activeGroupChanged) {
                   await renderActiveConversationFromVault(me, updatedActive);
                 }
+              } else {
+                const updatedBlock = getDirectBlockState(updatedActive, me);
+                if (updatedBlock.blocked) {
+                  state.replyTo = null;
+                  state.reactionPickerMsgId = null;
+                  if (!updatedBlock.iBlocked) {
+                    state.dmBlockConfirmOpen = false;
+                    state.dmBlockConfirmConvId = null;
+                    state.dmBlockError = '';
+                  }
+                }
               }
             }
             render();
@@ -8386,7 +8397,7 @@ Minimum version required to store current data is: `+i+`.
                             text: state.inspectCiphertext ? 'On' : 'Off',
                           }),
                         ),
-                        isGroup || !dmBlock.peerBlocked || dmBlock.iBlocked
+                        isGroup || !dmBlock.blocked || dmBlock.iBlocked
                           ? h('div', { className: 'chat-menu-sep', role: 'separator' })
                           : null,
                         isGroup
@@ -8408,7 +8419,7 @@ Minimum version required to store current data is: `+i+`.
                                 h('span', { text: 'Leave group' }),
                               ),
                             )
-                          : dmBlock.peerBlocked && !dmBlock.iBlocked
+                          : dmBlock.blocked && !dmBlock.iBlocked
                             ? null
                             : h(
                                 'button',
@@ -8457,7 +8468,7 @@ Minimum version required to store current data is: `+i+`.
                       h(
                         'div',
                         { className: 'dm-blocked-bar-main' },
-                        iconEl('ban'),
+                        dmBlock.iBlocked ? iconEl('ban') : null,
                         h('span', {
                           text: dmBlock.iBlocked
                             ? `You blocked ${formatHandle(activeConv.peer.username)}.`
