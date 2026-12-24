@@ -222,6 +222,29 @@
       }
       .pw-toggle:hover { color: var(--ink); background: rgba(255,255,255,0.06); }
       .pw-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+      .captcha-box {
+        margin-top: 8px; display: flex; flex-direction: column; gap: 8px;
+      }
+      .captcha-row {
+        display: flex; align-items: center; gap: 8px;
+      }
+      .captcha-canvas-wrap {
+        border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden;
+        background: var(--canvas); display: flex; align-items: center; justify-content: center;
+        flex-shrink: 0; height: 44px;
+      }
+      .captcha-canvas { display: block; width: 176px; height: 44px; user-select: none; }
+      .captcha-refresh {
+        width: 40px; height: 44px; border: 1px solid var(--line-strong); border-radius: 8px;
+        background: var(--canvas); color: var(--ink-muted); cursor: pointer;
+        display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+        transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+      }
+      .captcha-refresh:hover { border-color: var(--accent); color: var(--ink); background: var(--surface-elevated); }
+      .captcha-input {
+        letter-spacing: 0.22em; text-transform: uppercase; font-family: var(--font-mono);
+        font-weight: 600; text-align: center;
+      }
 
       .textarea {
         width: 100%; border: 1px solid var(--line-strong); border-radius: 8px;
@@ -4197,10 +4220,10 @@ Minimum version required to store current data is: `+i+`.
       };
 
       // ---------- Single-Client Lease & Local Encrypted Vault (IndexedDB) ----------
-      const SESSION_HEARTBEAT_MS = 45 * 1000;
-      const SESSION_LEASE_MS = 55 * 1000;
-      const SESSION_PING_RETRY_LOCK_MS = 15 * 1000;
-      const SESSION_INACTIVE_MS = 120 * 1000;
+      const SESSION_HEARTBEAT_MS = 5 * 60 * 1000;
+      const SESSION_LEASE_MS = 5 * 60 * 1000 + 30 * 1000;
+      const SESSION_PING_RETRY_LOCK_MS = 30 * 1000;
+      const SESSION_INACTIVE_MS = 10 * 60 * 1000;
       const SESSION_CHECK_MS = 1000;
       const KEY_ROTATION_COOLDOWN_MS = 10 * 60 * 1000;
       const LOCK_MARKER_KEY = 'keylock-session-lock-v1';
@@ -4234,6 +4257,166 @@ Minimum version required to store current data is: `+i+`.
         const mins = Math.floor(totalSec / 60);
         const secs = totalSec % 60;
         return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      }
+
+      function formatDurationLabel(ms) {
+        const totalSec = Math.max(0, Math.round(ms / 1000));
+        const mins = Math.floor(totalSec / 60);
+        const secs = totalSec % 60;
+        if (mins > 0 && secs > 0) return `${mins} minute${mins === 1 ? '' : 's'} ${secs} seconds`;
+        if (mins > 0) return `${mins} minute${mins === 1 ? '' : 's'}`;
+        return `${secs} second${secs === 1 ? '' : 's'}`;
+      }
+
+      // ---------- Letter CAPTCHA for Initial Sign-In & Account Creation ----------
+      const CAPTCHA_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+      const CAPTCHA_LENGTH = 6;
+
+      function generateCaptchaCode() {
+        const rand = new Uint8Array(CAPTCHA_LENGTH);
+        crypto.getRandomValues(rand);
+        let out = '';
+        for (let i = 0; i < CAPTCHA_LENGTH; i++) {
+          out += CAPTCHA_LETTERS[rand[i] % CAPTCHA_LETTERS.length];
+        }
+        return out;
+      }
+
+      function refreshAuthCaptcha() {
+        state.authCaptchaCode = generateCaptchaCode();
+        state.authCaptchaInput = '';
+      }
+
+      function isAuthCaptchaValid() {
+        const entered = String(state.authCaptchaInput || '').replace(/[^a-zA-Z]/g, '').toUpperCase();
+        const expected = String(state.authCaptchaCode || '').toUpperCase();
+        return expected.length === CAPTCHA_LENGTH && entered.length === CAPTCHA_LENGTH && entered === expected;
+      }
+
+      function buildCaptchaCanvas(code) {
+        const canvas = document.createElement('canvas');
+        const width = 176;
+        const height = 44;
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        canvas.width = width * dpr;
+        canvas.height = height * dpr;
+        canvas.className = 'captcha-canvas';
+        canvas.dataset.key = `captcha:${code}`;
+        canvas.setAttribute('role', 'img');
+        canvas.setAttribute('aria-label', 'Letter verification image');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return canvas;
+        ctx.scale(dpr, dpr);
+
+        const grad = ctx.createLinearGradient(0, 0, width, height);
+        grad.addColorStop(0, '#0a100e');
+        grad.addColorStop(1, '#13201c');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, width, height);
+
+        const noiseBytes = new Uint8Array(64);
+        crypto.getRandomValues(noiseBytes);
+
+        // Subtle interference lines.
+        for (let i = 0; i < 5; i++) {
+          const b = i * 5;
+          ctx.strokeStyle = i % 2 === 0 ? 'rgba(45, 212, 191, 0.22)' : 'rgba(158, 176, 171, 0.16)';
+          ctx.lineWidth = 1 + (noiseBytes[b] % 2) * 0.5;
+          ctx.beginPath();
+          ctx.moveTo((noiseBytes[b + 1] / 255) * 24, (noiseBytes[b + 2] / 255) * height);
+          ctx.quadraticCurveTo(
+            width * 0.5,
+            (noiseBytes[b + 3] / 255) * height,
+            width - (noiseBytes[b + 4] / 255) * 20,
+            ((noiseBytes[(b + 5) % noiseBytes.length]) / 255) * height,
+          );
+          ctx.stroke();
+        }
+
+        // Subtle background dots.
+        for (let i = 0; i < 24; i++) {
+          const x = (noiseBytes[(i * 2) % noiseBytes.length] / 255) * width;
+          const y = (noiseBytes[(i * 2 + 1) % noiseBytes.length] / 255) * height;
+          ctx.fillStyle = i % 3 === 0 ? 'rgba(123, 212, 191, 0.28)' : 'rgba(236, 242, 240, 0.14)';
+          ctx.beginPath();
+          ctx.arc(x, y, 1 + (i % 2) * 0.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Distorted uppercase letters.
+        const palette = ['#ecf2f0', '#9ee6d4', '#cfe7e0', '#b6f0de', '#e2ece9'];
+        const stepX = (width - 26) / CAPTCHA_LENGTH;
+        for (let i = 0; i < code.length; i++) {
+          const r1 = noiseBytes[(28 + i * 3) % noiseBytes.length] / 255;
+          const r2 = noiseBytes[(29 + i * 3) % noiseBytes.length] / 255;
+          const r3 = noiseBytes[(30 + i * 3) % noiseBytes.length];
+          const x = 19 + i * stepX + (r1 - 0.5) * 4;
+          const y = height / 2 + (r2 - 0.5) * 6 + 1;
+          const angle = (r1 - 0.5) * 0.42;
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(angle);
+          ctx.font = `700 ${21 + (r3 % 4)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = palette[r3 % palette.length];
+          ctx.fillText(code[i], 0, 0);
+          ctx.restore();
+        }
+        return canvas;
+      }
+
+      function buildCaptchaField(inputId, onUpdate) {
+        if (!state.authCaptchaCode) {
+          state.authCaptchaCode = generateCaptchaCode();
+        }
+        return h(
+          'div',
+          { className: 'field-compact' },
+          h('label', { className: 'label', for: inputId, text: 'Enter the letters shown' }),
+          h(
+            'div',
+            { className: 'captcha-box' },
+            h(
+              'div',
+              { className: 'captcha-row' },
+              h('div', { className: 'captcha-canvas-wrap' }, buildCaptchaCanvas(state.authCaptchaCode)),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'captcha-refresh',
+                  title: 'New letters',
+                  'aria-label': 'Generate new captcha letters',
+                  onClick: () => {
+                    refreshAuthCaptcha();
+                    render();
+                    const el = document.getElementById(inputId);
+                    if (el) el.focus();
+                  },
+                },
+                iconEl('refresh'),
+              ),
+              h('input', {
+                id: inputId,
+                type: 'text',
+                className: 'input captcha-input',
+                placeholder: 'ABCDEF',
+                autocomplete: 'off',
+                spellcheck: 'false',
+                maxlength: String(CAPTCHA_LENGTH),
+                'aria-label': 'Captcha letters',
+                value: state.authCaptchaInput,
+                onInput: (e) => {
+                  const clean = String(e.target.value || '').replace(/[^a-zA-Z]/g, '').toUpperCase().slice(0, CAPTCHA_LENGTH);
+                  if (e.target.value !== clean) e.target.value = clean;
+                  state.authCaptchaInput = clean;
+                  if (typeof onUpdate === 'function') onUpdate();
+                },
+              }),
+            ),
+          ),
+        );
       }
 
       function saveLockMarker(userObj, clientId, reason) {
@@ -5385,6 +5568,8 @@ Minimum version required to store current data is: `+i+`.
         signinNotice: '',
         signingIn: false,
         googleSigningIn: false,
+        authCaptchaCode: generateCaptchaCode(),
+        authCaptchaInput: '',
 
         twoFactorPrompt: false,
         twoFactorUsername: '',
@@ -7033,6 +7218,7 @@ Minimum version required to store current data is: `+i+`.
         state.signinKey = '';
         state.signinPassword = '';
         state.signinPasswordVisible = false;
+        refreshAuthCaptcha();
         state.regPassword = '';
         state.regPasswordConfirm = '';
         state.regPasswordVisible = false;
@@ -7177,7 +7363,8 @@ Minimum version required to store current data is: `+i+`.
           state.keyInputMode === 'password'
             ? String(state.signinPassword || '').length > 0
             : normalizeKey(state.signinKey).length > 0;
-        btn.disabled = state.signingIn || state.googleSigningIn || !hasUser || !hasCred;
+        const hasCaptcha = String(state.authCaptchaInput || '').length === CAPTCHA_LENGTH;
+        btn.disabled = state.signingIn || state.googleSigningIn || !hasUser || !hasCred || !hasCaptcha;
       }
 
       function renderAuthStatusOnly() {
@@ -7190,11 +7377,13 @@ Minimum version required to store current data is: `+i+`.
           state.regNameStatus &&
           state.regNameStatus.checkedFor === u &&
           state.regNameStatus.available;
+        const hasCaptcha = String(state.authCaptchaInput || '').length === CAPTCHA_LENGTH;
         if (genBtn) {
           genBtn.disabled =
             !ready ||
             state.generating ||
             state.registering ||
+            !hasCaptcha ||
             (state.regAuthMethod === 'password' && !isRegPasswordReady());
         }
         if (state.regAuthMethod === 'password') {
@@ -8395,6 +8584,12 @@ Minimum version required to store current data is: `+i+`.
                         render();
                         return;
                       }
+                      if (!isAuthCaptchaValid()) {
+                        state.regError = 'The verification letters did not match. Please try again.';
+                        refreshAuthCaptcha();
+                        render();
+                        return;
+                      }
                       state.registering = true;
                       state.regError = '';
                       render();
@@ -8416,8 +8611,10 @@ Minimum version required to store current data is: `+i+`.
                         state.keyInputMode = 'password';
                         state.signinError = '';
                         state.signinNotice = `Account @${uname} created. Sign in below with your password.`;
+                        refreshAuthCaptcha();
                         state.mode = 'signin';
                       } catch (err) {
+                        refreshAuthCaptcha();
                         state.regError =
                           err && err.message && err.message.includes('already taken')
                             ? 'This username is already taken.'
@@ -8426,6 +8623,12 @@ Minimum version required to store current data is: `+i+`.
                         state.registering = false;
                         render();
                       }
+                      return;
+                    }
+                    if (!isAuthCaptchaValid()) {
+                      state.regError = 'The verification letters did not match. Please try again.';
+                      refreshAuthCaptcha();
+                      render();
                       return;
                     }
                     state.generating = true;
@@ -8608,6 +8811,7 @@ Minimum version required to store current data is: `+i+`.
                       ),
                     )
                   : null,
+                buildCaptchaField('reg-captcha-input', renderAuthStatusOnly),
                 state.regError
                   ? h('div', { className: 'alert alert-err', role: 'alert' }, iconEl('alert'), h('span', { text: state.regError }))
                   : null,
@@ -8618,7 +8822,7 @@ Minimum version required to store current data is: `+i+`.
                     type: 'submit',
                     className: 'btn btn-primary btn-full',
                     style: 'margin-top:24px;',
-                    disabled: !canSubmitReg,
+                    disabled: !canSubmitReg || String(state.authCaptchaInput || '').length !== CAPTCHA_LENGTH,
                   },
                   state.generating || state.registering ? iconEl('spinner') : null,
                   h('span', {
@@ -8637,6 +8841,12 @@ Minimum version required to store current data is: `+i+`.
                     disabled: state.googleSigningIn || state.generating || state.registering,
                     onClick: async () => {
                       if (state.googleSigningIn) return;
+                      if (!isAuthCaptchaValid()) {
+                        state.regError = 'Enter the matching verification letters above before continuing with Google.';
+                        refreshAuthCaptcha();
+                        render();
+                        return;
+                      }
                       state.regError = '';
                       state.signinError = '';
                       state.googleSigningIn = true;
@@ -8644,6 +8854,7 @@ Minimum version required to store current data is: `+i+`.
                       try {
                         await awaitPendingSignOut();
                         const { user: gStored, bundle } = await fb.signInWithGoogle();
+                        refreshAuthCaptcha();
                         const tfaRecord = await fb.getTwoFactor(gStored.username);
                         if (tfaRecord && tfaRecord.enabled) {
                           state.twoFactorPrompt = true;
@@ -8851,6 +9062,7 @@ Minimum version required to store current data is: `+i+`.
                         state.uploadedFileName = '';
                         state.signinError = '';
                         state.signinNotice = `Account @${created} registered in Firebase. Sign in below using your downloaded 10,000-character key file.`;
+                        refreshAuthCaptcha();
                         state.mode = 'signin';
                       } catch (err) {
                         state.regError =
@@ -9024,6 +9236,12 @@ Minimum version required to store current data is: `+i+`.
                   const pwMode = state.keyInputMode === 'password';
                   const rawPw = String(state.signinPassword || '');
                   const clean = normalizeKey(state.signinKey);
+                  if (!isAuthCaptchaValid()) {
+                    state.signinError = 'The verification letters did not match. Please try again.';
+                    refreshAuthCaptcha();
+                    render();
+                    return;
+                  }
                   if (!USERNAME_REGEX.test(u)) {
                     state.signinError = u.includes('@')
                       ? 'Email usernames are Google accounts. Use the "Continue with Google" button below.'
@@ -9182,6 +9400,7 @@ Minimum version required to store current data is: `+i+`.
                 ),
                 keyControl,
               ),
+              buildCaptchaField('signin-captcha-input', syncSigninSubmitButtonState),
               state.signinError
                 ? h('div', { className: 'alert alert-err', role: 'alert' }, iconEl('alert'), h('span', { text: state.signinError }))
                 : null,
@@ -9196,6 +9415,7 @@ Minimum version required to store current data is: `+i+`.
                     state.signingIn ||
                     state.googleSigningIn ||
                     !state.signinUsername.trim() ||
+                    String(state.authCaptchaInput || '').length !== CAPTCHA_LENGTH ||
                     (isPwSignin ? String(state.signinPassword || '').length === 0 : cleanedLen === 0),
                 },
                 iconEl(state.signingIn ? 'spinner' : 'lock'),
@@ -9210,6 +9430,12 @@ Minimum version required to store current data is: `+i+`.
                   disabled: state.googleSigningIn || state.signingIn,
                   onClick: async () => {
                     if (state.googleSigningIn) return;
+                    if (!isAuthCaptchaValid()) {
+                      state.signinError = 'Enter the matching verification letters above before continuing with Google.';
+                      refreshAuthCaptcha();
+                      render();
+                      return;
+                    }
                     state.signinError = '';
                     state.signinNotice = '';
                     state.googleSigningIn = true;
@@ -9217,6 +9443,7 @@ Minimum version required to store current data is: `+i+`.
                     try {
                       await awaitPendingSignOut();
                       const { user: gStored, bundle } = await fb.signInWithGoogle();
+                      refreshAuthCaptcha();
                       const tfaRecord = await fb.getTwoFactor(gStored.username);
                       if (tfaRecord && tfaRecord.enabled) {
                         state.twoFactorPrompt = true;
@@ -9295,6 +9522,7 @@ Minimum version required to store current data is: `+i+`.
                   if (state.mode === 'register') return;
                   state.regError = '';
                   state.signinError = '';
+                  refreshAuthCaptcha();
                   state.mode = 'register';
                   render();
                 },
@@ -9312,6 +9540,7 @@ Minimum version required to store current data is: `+i+`.
                   state.regStep = 'username';
                   state.regError = '';
                   state.signinError = '';
+                  refreshAuthCaptcha();
                   state.mode = 'signin';
                   render();
                 },
@@ -14129,7 +14358,7 @@ Minimum version required to store current data is: `+i+`.
             h('p', {
               className: 'helper',
               style: 'margin-top:12px;text-align:center;',
-              text: `If left inactive, another session can sign in ${Math.round(SESSION_LEASE_MS / 1000)} seconds after the last server ping.`,
+              text: `If left inactive, another session can sign in ${formatDurationLabel(SESSION_LEASE_MS)} after the last server ping.`,
             }),
           ),
         );
