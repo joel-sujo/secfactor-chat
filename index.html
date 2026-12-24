@@ -854,8 +854,14 @@
         45% { box-shadow: 0 0 0 5px rgba(244, 114, 182, 0.26); }
         100% { box-shadow: 0 0 0 0 rgba(244, 114, 182, 0); }
       }
-      .bubble.msg-highlight { animation: replyJumpPulse 1.5s ease-out; }
-      .bubble.tone-pink.msg-highlight { animation: replyJumpPulsePink 1.5s ease-out; }
+      .bubble.msg-highlight,
+      .p2p-media-card.msg-highlight {
+        animation: replyJumpPulse 1.5s ease-out;
+      }
+      .bubble.tone-pink.msg-highlight,
+      .p2p-media-card.pink.msg-highlight {
+        animation: replyJumpPulsePink 1.5s ease-out;
+      }
 
       .composer-reply-bar {
         max-width: 740px; margin: 0 auto 8px;
@@ -970,36 +976,51 @@
       }
       .attach-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--ink); background: var(--surface-elevated); }
       .attach-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-      .media-feed-list {
-        max-width: 740px; margin: 12px auto 4px; display: flex; flex-direction: column; gap: 10px;
-      }
-      .p2p-media-row { display: flex; flex-direction: column; }
-      .p2p-media-row.mine { align-items: flex-end; }
-      .p2p-media-row.theirs { align-items: flex-start; }
       .p2p-media-card {
-        width: min(320px, 84%); border-radius: 14px; overflow: hidden;
+        width: min(340px, 86%); max-width: 100%; border-radius: var(--radius); overflow: hidden;
         background: var(--surface-elevated); border: 1px solid var(--line-strong);
-        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28); position: relative;
+        transition: border-color 140ms ease, box-shadow 140ms ease;
       }
-      .p2p-media-card.mine { border-color: rgba(45, 212, 191, 0.35); }
-      .p2p-media-card.pink.mine { border-color: rgba(244, 114, 182, 0.4); }
+      .p2p-media-card.mine {
+        background: #0d1a17; border-color: rgba(45, 212, 191, 0.35);
+        border-bottom-right-radius: 4px;
+      }
+      .p2p-media-card.theirs {
+        background: var(--surface-elevated); border-color: var(--line-strong);
+        border-bottom-left-radius: 4px;
+      }
+      .p2p-media-card.pink.mine {
+        background: #1a0f16; border-color: rgba(244, 114, 182, 0.4);
+      }
+      .msg-row.grouped .p2p-media-card.mine {
+        border-bottom-right-radius: var(--radius); border-top-right-radius: 4px;
+      }
+      .msg-row.grouped .p2p-media-card.theirs {
+        border-bottom-left-radius: var(--radius); border-top-left-radius: 4px;
+      }
       .p2p-media-preview {
-        background: #070b0a; display: flex; align-items: center; justify-content: center;
-        max-height: 280px; overflow: hidden; position: relative;
+        background: #050807; display: flex; align-items: center; justify-content: center;
+        max-height: 320px; overflow: hidden; position: relative;
       }
       .p2p-media-img {
-        width: 100%; max-height: 280px; object-fit: cover; display: block; cursor: zoom-in;
+        width: 100%; max-height: 320px; object-fit: cover; display: block; cursor: zoom-in;
+        transition: transform 180ms ease;
+      }
+      .p2p-media-img:hover {
+        transform: scale(1.015);
       }
       .p2p-media-video {
-        width: 100%; max-height: 280px; display: block; background: #000;
+        width: 100%; max-height: 320px; display: block; background: #000;
       }
       .p2p-media-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
       .p2p-media-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
       .p2p-media-icon {
-        width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0;
+        width: 32px; height: 32px; border-radius: 8px; flex-shrink: 0;
         background: var(--surface-muted); color: var(--accent);
         display: inline-flex; align-items: center; justify-content: center;
       }
+      .p2p-media-card.pink .p2p-media-icon { color: var(--pink); }
       .p2p-media-info { min-width: 0; flex: 1; }
       .p2p-media-name {
         margin: 0; font-size: 13px; font-weight: 500; color: var(--ink);
@@ -1021,14 +1042,15 @@
         font-size: 11px; color: var(--ink-muted);
       }
       .p2p-media-status.err { color: var(--err); }
-      .p2p-media-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .p2p-media-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
       .p2p-media-btn {
         border: 1px solid var(--line-strong); background: var(--canvas); color: var(--ink);
         border-radius: 6px; padding: 4px 9px; font-size: 11px; font-weight: 500; cursor: pointer;
         text-decoration: none; display: inline-flex; align-items: center; gap: 4px;
-        transition: border-color 140ms ease, background 140ms ease;
+        transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
       }
-      .p2p-media-btn:hover { border-color: var(--accent); background: var(--surface-muted); }
+      .p2p-media-btn:hover { border-color: var(--accent); background: var(--surface-muted); color: var(--ink); }
+      .p2p-media-card.pink .p2p-media-btn:hover { border-color: var(--pink); }
       .p2p-media-btn.danger:hover { border-color: var(--err); color: var(--err); }
       .media-lightbox {
         position: fixed; inset: 0; z-index: 95; background: rgba(4, 7, 6, 0.92);
@@ -4880,7 +4902,9 @@ Minimum version required to store current data is: `+i+`.
             owner,
             convId,
             transferId: meta.transferId,
+            batchId: meta.batchId || meta.transferId,
             direction: meta.direction,
+            senderUsername: meta.senderUsername || (meta.direction === 'out' ? owner : meta.peer),
             peer: meta.peer,
             name: meta.name,
             mime: meta.mime,
@@ -4944,8 +4968,10 @@ Minimum version required to store current data is: `+i+`.
               mediaObjectUrls.set(rec.transferId, objUrl);
               upsertMediaItem(convId, {
                 transferId: rec.transferId,
+                batchId: rec.batchId || rec.transferId,
                 convId,
                 direction: rec.direction || 'in',
+                senderUsername: rec.senderUsername || (rec.direction === 'out' ? owner : rec.peer),
                 peer: rec.peer || '',
                 name: sanitizeMediaFileName(rec.name),
                 mime: normalizeMediaMime(rec.mime),
@@ -4966,6 +4992,75 @@ Minimum version required to store current data is: `+i+`.
         }
       }
 
+      function formatMediaPreviewText(conv, item) {
+        const isMine = item.direction === 'out';
+        const typeLabel = SAFE_IMAGE_MIMES.has(item.mime) ? 'Photo' : SAFE_VIDEO_MIMES.has(item.mime) ? 'Video' : 'File';
+        const desc = `${typeLabel}: ${item.name || 'attachment'}`;
+        if (conv && conv.type === 'group') {
+          const sender = isMine ? 'You' : formatHandle(item.senderUsername || item.peer);
+          return `${sender}: ${desc}`;
+        }
+        return isMine ? `You: ${desc}` : desc;
+      }
+
+      function aggregateMediaItemsForDisplay(mediaItems, conv, myUsername) {
+        if (!Array.isArray(mediaItems) || mediaItems.length === 0) return [];
+        const result = [];
+        const groupedOutgoing = new Map();
+
+        for (const item of mediaItems) {
+          if (!item) continue;
+          const isMine = item.direction === 'out';
+          if (isMine && conv && conv.type === 'group') {
+            const groupKey = item.batchId || `${item.sha256 || item.name}:${Math.floor(new Date(item.createdAt || 0).getTime() / 15000)}`;
+            if (!groupedOutgoing.has(groupKey)) {
+              groupedOutgoing.set(groupKey, []);
+            }
+            groupedOutgoing.get(groupKey).push(item);
+          } else {
+            result.push(item);
+          }
+        }
+
+        for (const group of groupedOutgoing.values()) {
+          if (group.length === 1) {
+            result.push(group[0]);
+          } else {
+            const first = group[0];
+            const allDone = group.every((x) => x.status === 'done');
+            const anySending = group.some((x) => x.status === 'sending' || x.status === 'connecting' || x.status === 'waiting' || x.status === 'preparing');
+            const allFailed = group.every((x) => x.status === 'failed' || x.status === 'canceled');
+            const avgProgress = Math.round(group.reduce((acc, x) => acc + (x.progress || 0), 0) / group.length);
+            const doneCount = group.filter((x) => x.status === 'done').length;
+            const combinedStatus = allDone
+              ? 'done'
+              : anySending
+                ? 'sending'
+                : allFailed
+                  ? 'failed'
+                  : 'waiting';
+            const statusDetail = allDone
+              ? `Sent to group (${group.length} members) · P2P`
+              : anySending
+                ? `Sending to group (${doneCount}/${group.length} done) · ${avgProgress}%`
+                : allFailed
+                  ? 'Broadcast transfer failed'
+                  : `Waiting for ${group.length} members...`;
+            result.push({
+              ...first,
+              isGroupBroadcast: true,
+              broadcastTransfers: group,
+              status: combinedStatus,
+              progress: avgProgress,
+              statusDetail,
+              peerSummary: `to ${group.length} members`,
+            });
+          }
+        }
+
+        return result;
+      }
+
       function upsertMediaItem(convId, patch) {
         if (!convId || !patch || !patch.transferId) return;
         const list = Array.isArray(state.mediaByConv[convId]) ? state.mediaByConv[convId].slice() : [];
@@ -4977,6 +5072,14 @@ Minimum version required to store current data is: `+i+`.
         }
         list.sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
         state.mediaByConv = { ...state.mediaByConv, [convId]: list };
+
+        const conv = state.conversations.find((c) => c.id === convId);
+        if (conv && patch.createdAt) {
+          if (!conv.lastMessageAt || patch.createdAt >= conv.lastMessageAt) {
+            conv.lastMessageAt = patch.createdAt;
+            state.previews[convId] = formatMediaPreviewText(conv, patch);
+          }
+        }
       }
 
       function closeP2PSession(transferId) {
@@ -5117,18 +5220,24 @@ Minimum version required to store current data is: `+i+`.
         dc.send(JSON.stringify({ type: 'done', transferId }));
       }
 
-      async function initiateSingleP2PTransfer(conv, recipientUsername, fileInfo) {
+      async function initiateSingleP2PTransfer(conv, recipientUsername, fileInfo, batchId = '', saveLocal = true, initialCreatedAt = '') {
         const me = normalizeUsername(state.user.username);
         const convId = conv.id;
         const transferId = createClientMsgId().slice(0, 24);
-        const createdAt = new Date().toISOString();
-        const blobUrl = URL.createObjectURL(new Blob([fileInfo.rawBuffer], { type: fileInfo.mime }));
-        mediaObjectUrls.set(transferId, blobUrl);
+        const createdAt = initialCreatedAt || new Date().toISOString();
+        const activeBatchId = batchId || transferId;
+        let blobUrl = mediaObjectUrls.get(transferId);
+        if (!blobUrl) {
+          blobUrl = URL.createObjectURL(new Blob([fileInfo.rawBuffer], { type: fileInfo.mime }));
+          mediaObjectUrls.set(transferId, blobUrl);
+        }
 
         upsertMediaItem(convId, {
           transferId,
+          batchId: activeBatchId,
           convId,
           direction: 'out',
+          senderUsername: me,
           peer: recipientUsername,
           name: fileInfo.name,
           mime: fileInfo.mime,
@@ -5144,16 +5253,20 @@ Minimum version required to store current data is: `+i+`.
         scrollMessagesToBottom();
 
         // Save sender's encrypted copy locally so photo/video stays viewable after reload.
-        mediaVaultSave(me, convId, {
-          transferId,
-          direction: 'out',
-          peer: recipientUsername,
-          name: fileInfo.name,
-          mime: fileInfo.mime,
-          size: fileInfo.size,
-          sha256: fileInfo.sha256,
-          createdAt,
-        }, fileInfo.rawBuffer).catch(() => {});
+        if (saveLocal) {
+          mediaVaultSave(me, convId, {
+            transferId,
+            batchId: activeBatchId,
+            direction: 'out',
+            senderUsername: me,
+            peer: recipientUsername,
+            name: fileInfo.name,
+            mime: fileInfo.mime,
+            size: fileInfo.size,
+            sha256: fileInfo.sha256,
+            createdAt,
+          }, fileInfo.rawBuffer).catch(() => {});
+        }
 
         try {
           if (typeof RTCPeerConnection !== 'function') {
@@ -5224,6 +5337,7 @@ Minimum version required to store current data is: `+i+`.
           await sendMediaSignalMessage(convId, recipientUsername, {
             kind: 'offer',
             transferId,
+            batchId: activeBatchId,
             name: fileInfo.name,
             mime: fileInfo.mime,
             size: fileInfo.size,
@@ -5284,8 +5398,12 @@ Minimum version required to store current data is: `+i+`.
             sha256,
             rawBuffer,
           };
+          const batchId = `mb_${createClientMsgId().slice(0, 20)}`;
+          const initialCreatedAt = new Date().toISOString();
+          let isFirst = true;
           for (const target of targets) {
-            initiateSingleP2PTransfer(conv, target, fileInfo);
+            initiateSingleP2PTransfer(conv, target, fileInfo, batchId, isFirst, initialCreatedAt);
+            isFirst = false;
           }
         } catch {
           state.sendError = 'Could not read the selected file.';
@@ -5339,8 +5457,10 @@ Minimum version required to store current data is: `+i+`.
 
           upsertMediaItem(conv.id, {
             transferId: ev.transferId,
+            batchId: ev.batchId || ev.transferId,
             convId: conv.id,
             direction: 'in',
+            senderUsername: ev.actor,
             peer: ev.actor,
             name: safeName,
             mime: safeMime,
@@ -5429,13 +5549,17 @@ Minimum version required to store current data is: `+i+`.
                       mediaObjectUrls.set(ev.transferId, objUrl);
                       upsertMediaItem(conv.id, {
                         transferId: ev.transferId,
+                        batchId: ev.batchId || ev.transferId,
+                        senderUsername: ev.actor,
                         status: 'done',
                         progress: 100,
                         objectUrl: objUrl,
                       });
                       await mediaVaultSave(me, conv.id, {
                         transferId: ev.transferId,
+                        batchId: ev.batchId || ev.transferId,
                         direction: 'in',
+                        senderUsername: ev.actor,
                         peer: ev.actor,
                         name: safeName,
                         mime: safeMime,
@@ -10132,332 +10256,584 @@ Minimum version required to store current data is: `+i+`.
               );
             }
 
+            const jumpToTarget = (e, targetId) => {
+              if (e) e.stopPropagation();
+              const scrollBox = document.getElementById('messages-scroll');
+              if (!scrollBox || !targetId) return;
+              const rows = scrollBox.querySelectorAll('[data-msg-id]');
+              let targetRow = null;
+              for (const el of rows) {
+                const rowId = el.getAttribute('data-msg-id');
+                if (rowId === targetId || rowId === `media:${targetId}` || `media:${rowId}` === targetId) {
+                  targetRow = el;
+                  break;
+                }
+              }
+              if (!targetRow) {
+                state.jumpNotice = 'Original message is not in this device’s local history.';
+                render();
+                setTimeout(() => {
+                  if (state.jumpNotice === 'Original message is not in this device’s local history.') {
+                    state.jumpNotice = '';
+                    render();
+                  }
+                }, 2600);
+                return;
+              }
+              targetRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              const targetBubble = targetRow.querySelector('.bubble') || targetRow.querySelector('.p2p-media-card');
+              if (targetBubble) {
+                targetBubble.classList.remove('msg-highlight');
+                void targetBubble.offsetWidth;
+                targetBubble.classList.add('msg-highlight');
+                setTimeout(() => {
+                  targetBubble.classList.remove('msg-highlight');
+                }, 1550);
+              }
+            };
+
+            const aggregatedMedia = aggregateMediaItemsForDisplay(activeMediaItems, activeConv, myUsernameNorm);
+            const timeline = [];
             for (const msg of state.messages) {
               if (isHiddenEvent(msg)) continue;
-              const heading = formatDateHeading(msg.createdAt);
+              timeline.push({
+                kind: 'msg',
+                id: msg.clientMsgId || msg.id,
+                createdAt: msg.createdAt || new Date().toISOString(),
+                data: msg,
+              });
+            }
+            for (const item of aggregatedMedia) {
+              timeline.push({
+                kind: 'media',
+                id: `media:${item.transferId}`,
+                createdAt: item.createdAt || new Date().toISOString(),
+                data: item,
+              });
+            }
+            timeline.sort((a, b) => {
+              const tA = a.createdAt || '';
+              const tB = b.createdAt || '';
+              const cmp = tA.localeCompare(tB);
+              if (cmp !== 0) return cmp;
+              return a.id.localeCompare(b.id);
+            });
+
+            for (const entry of timeline) {
+              const heading = formatDateHeading(entry.createdAt);
               const dateChanged = heading !== prevDate;
               if (dateChanged) {
                 msgInner.appendChild(h('div', { className: 'date-divider', 'data-key': `date:${heading}`, text: heading }));
                 prevDate = heading;
               }
-              if (msg.systemEvent) {
-                prevSender = '';
-                prevTimeMs = 0;
-                if (msg.systemEvent.type === 'user_blocked') {
-                  activeBlockNoticeActors.add(normalizeUsername(msg.systemEvent.actor));
-                } else if (msg.systemEvent.type === 'user_unblocked') {
-                  activeBlockNoticeActors.delete(normalizeUsername(msg.systemEvent.actor));
-                }
-                const sysKey = `sys:${msg.clientMsgId || msg.id}`;
-                msgInner.appendChild(
-                  h(
-                    'div',
-                    { className: 'msg-system-row', role: 'status', 'data-key': sysKey },
-                    h('span', { className: 'msg-system-bubble', text: formatSystemEventText(msg.systemEvent, activeConv) }),
-                  ),
-                );
-                continue;
-              }
-              const msgTimeMs = new Date(msg.createdAt).getTime() || 0;
-              const isGrouped =
-                !dateChanged &&
-                prevSender === msg.senderUsername &&
-                Math.abs(msgTimeMs - prevTimeMs) <= 5 * 60 * 1000;
-              prevSender = msg.senderUsername;
-              prevTimeMs = msgTimeMs;
 
-              const isMine = msg.senderUsername === state.user.username;
-              const senderRec = activeConv.peersMap && activeConv.peersMap[msg.senderUsername];
-              const senderIsGoogle = isGoogleAccount(senderRec || msg.senderUsername);
-              const msgDomId = msg.clientMsgId || msg.id;
-              const canInteract = !msg.decryptionError && !msg.systemEvent && !dmBlock.blocked;
-              const pickerOpen = state.reactionPickerMsgId === msgDomId;
-
-              const msgReactionMap = reactionsByMsg.get(msgDomId) || null;
-              const myActiveReaction = msgReactionMap ? msgReactionMap.get(myUsernameNorm) || '' : '';
-              const groupedReactions = [];
-              if (msgReactionMap && msgReactionMap.size > 0) {
-                const byEmoji = new Map();
-                for (const [actor, emoji] of msgReactionMap.entries()) {
-                  if (!byEmoji.has(emoji)) byEmoji.set(emoji, []);
-                  byEmoji.get(emoji).push(actor);
+              if (entry.kind === 'msg') {
+                const msg = entry.data;
+                if (msg.systemEvent) {
+                  prevSender = '';
+                  prevTimeMs = 0;
+                  if (msg.systemEvent.type === 'user_blocked') {
+                    activeBlockNoticeActors.add(normalizeUsername(msg.systemEvent.actor));
+                  } else if (msg.systemEvent.type === 'user_unblocked') {
+                    activeBlockNoticeActors.delete(normalizeUsername(msg.systemEvent.actor));
+                  }
+                  const sysKey = `sys:${msg.clientMsgId || msg.id}`;
+                  msgInner.appendChild(
+                    h(
+                      'div',
+                      { className: 'msg-system-row', role: 'status', 'data-key': sysKey },
+                      h('span', { className: 'msg-system-bubble', text: formatSystemEventText(msg.systemEvent, activeConv) }),
+                    ),
+                  );
+                  continue;
                 }
-                for (const emoji of REACTION_EMOJIS) {
-                  const actors = byEmoji.get(emoji);
-                  if (actors && actors.length > 0) {
-                    groupedReactions.push({
-                      emoji,
-                      actors,
-                      count: actors.length,
-                      mine: actors.includes(myUsernameNorm),
-                    });
+                const msgTimeMs = new Date(msg.createdAt).getTime() || 0;
+                const isGrouped =
+                  !dateChanged &&
+                  prevSender === msg.senderUsername &&
+                  Math.abs(msgTimeMs - prevTimeMs) <= 5 * 60 * 1000;
+                prevSender = msg.senderUsername;
+                prevTimeMs = msgTimeMs;
+
+                const isMine = msg.senderUsername === state.user.username;
+                const senderRec = activeConv.peersMap && activeConv.peersMap[msg.senderUsername];
+                const senderIsGoogle = isGoogleAccount(senderRec || msg.senderUsername);
+                const msgDomId = msg.clientMsgId || msg.id;
+                const canInteract = !msg.decryptionError && !msg.systemEvent && !dmBlock.blocked;
+                const pickerOpen = state.reactionPickerMsgId === msgDomId;
+
+                const msgReactionMap = reactionsByMsg.get(msgDomId) || null;
+                const myActiveReaction = msgReactionMap ? msgReactionMap.get(myUsernameNorm) || '' : '';
+                const groupedReactions = [];
+                if (msgReactionMap && msgReactionMap.size > 0) {
+                  const byEmoji = new Map();
+                  for (const [actor, emoji] of msgReactionMap.entries()) {
+                    if (!byEmoji.has(emoji)) byEmoji.set(emoji, []);
+                    byEmoji.get(emoji).push(actor);
+                  }
+                  for (const emoji of REACTION_EMOJIS) {
+                    const actors = byEmoji.get(emoji);
+                    if (actors && actors.length > 0) {
+                      groupedReactions.push({
+                        emoji,
+                        actors,
+                        count: actors.length,
+                        mine: actors.includes(myUsernameNorm),
+                      });
+                    }
                   }
                 }
-              }
 
-              const startReply = (e) => {
-                if (e) e.stopPropagation();
-                state.reactionPickerMsgId = null;
-                state.replyTo = {
-                  id: msgDomId,
-                  sender: msg.senderUsername,
-                  text: truncateReplySnippet(msg.plaintext),
+                const startReply = (e) => {
+                  if (e) e.stopPropagation();
+                  state.reactionPickerMsgId = null;
+                  state.replyTo = {
+                    id: msgDomId,
+                    sender: msg.senderUsername,
+                    text: truncateReplySnippet(msg.plaintext),
+                  };
+                  state.jumpNotice = '';
+                  render();
+                  const c = document.getElementById('composer-input');
+                  if (c) c.focus();
                 };
-                state.jumpNotice = '';
-                render();
-                const c = document.getElementById('composer-input');
-                if (c) c.focus();
-              };
 
-              const jumpToTarget = (e, targetId) => {
-                if (e) e.stopPropagation();
-                const scrollBox = document.getElementById('messages-scroll');
-                if (!scrollBox || !targetId) return;
-                const rows = scrollBox.querySelectorAll('[data-msg-id]');
-                let targetRow = null;
-                for (const el of rows) {
-                  if (el.getAttribute('data-msg-id') === targetId) {
-                    targetRow = el;
-                    break;
+                const copyMsgText = async (e) => {
+                  if (e) e.stopPropagation();
+                  state.reactionPickerMsgId = null;
+                  try {
+                    await copyTextSafe(msg.plaintext || '');
+                    state.jumpNotice = 'Message copied to clipboard.';
+                  } catch {
+                    state.jumpNotice = 'Could not copy message.';
                   }
-                }
-                if (!targetRow) {
-                  state.jumpNotice = 'Original message is not in this device’s local history.';
                   render();
                   setTimeout(() => {
-                    if (state.jumpNotice === 'Original message is not in this device’s local history.') {
+                    if (
+                      state.jumpNotice === 'Message copied to clipboard.' ||
+                      state.jumpNotice === 'Could not copy message.'
+                    ) {
                       state.jumpNotice = '';
                       render();
                     }
-                  }, 2600);
-                  return;
-                }
-                targetRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                const targetBubble = targetRow.querySelector('.bubble');
-                if (targetBubble) {
-                  targetBubble.classList.remove('msg-highlight');
-                  void targetBubble.offsetWidth;
-                  targetBubble.classList.add('msg-highlight');
-                  setTimeout(() => {
-                    targetBubble.classList.remove('msg-highlight');
-                  }, 1550);
-                }
-              };
+                  }, 2200);
+                };
 
-              const copyMsgText = async (e) => {
-                if (e) e.stopPropagation();
-                state.reactionPickerMsgId = null;
-                try {
-                  await copyTextSafe(msg.plaintext || '');
-                  state.jumpNotice = 'Message copied to clipboard.';
-                } catch {
-                  state.jumpNotice = 'Could not copy message.';
+                const pickerCtx = pickerOpen && canInteract
+                  ? { msg, msgDomId, isMine, myActiveReaction, startReply, copyMsgText }
+                  : null;
+                if (pickerCtx) {
+                  activePickerContext = pickerCtx;
                 }
-                render();
-                setTimeout(() => {
-                  if (
-                    state.jumpNotice === 'Message copied to clipboard.' ||
-                    state.jumpNotice === 'Could not copy message.'
-                  ) {
-                    state.jumpNotice = '';
-                    render();
-                  }
-                }, 2200);
-              };
 
-              const pickerCtx = pickerOpen && canInteract
-                ? { msg, msgDomId, isMine, myActiveReaction, startReply, copyMsgText }
-                : null;
-              if (pickerCtx) {
-                activePickerContext = pickerCtx;
-              }
-
-              const actionsWrap = canInteract
-                ? h(
-                    'div',
-                    { className: 'msg-actions' },
-                    h(
-                      'button',
-                      {
-                        type: 'button',
-                        className: 'msg-react-btn',
-                        title: 'React',
-                        'aria-label': `React to ${isMine ? 'your message' : formatHandle(msg.senderUsername)}`,
-                        'aria-expanded': pickerOpen ? 'true' : 'false',
-                        onClick: (e) => {
-                          e.stopPropagation();
-                          if (pickerOpen) {
-                            state.reactionPickerMsgId = null;
-                          } else {
-                            let placement = 'top';
-                            const scrollBox = document.getElementById('messages-scroll');
-                            const btnRect = e.currentTarget && e.currentTarget.getBoundingClientRect ? e.currentTarget.getBoundingClientRect() : null;
-                            const boxRect = scrollBox && scrollBox.getBoundingClientRect ? scrollBox.getBoundingClientRect() : null;
-                            if (btnRect && boxRect && btnRect.top - boxRect.top < 250) {
-                              placement = 'bottom';
+                const actionsWrap = canInteract
+                  ? h(
+                      'div',
+                      { className: 'msg-actions' },
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'msg-react-btn',
+                          title: 'React',
+                          'aria-label': `React to ${isMine ? 'your message' : formatHandle(msg.senderUsername)}`,
+                          'aria-expanded': pickerOpen ? 'true' : 'false',
+                          onClick: (e) => {
+                            e.stopPropagation();
+                            if (pickerOpen) {
+                              state.reactionPickerMsgId = null;
+                            } else {
+                              let placement = 'top';
+                              const scrollBox = document.getElementById('messages-scroll');
+                              const btnRect = e.currentTarget && e.currentTarget.getBoundingClientRect ? e.currentTarget.getBoundingClientRect() : null;
+                              const boxRect = scrollBox && scrollBox.getBoundingClientRect ? scrollBox.getBoundingClientRect() : null;
+                              if (btnRect && boxRect && btnRect.top - boxRect.top < 250) {
+                                placement = 'bottom';
+                              }
+                              state.reactionPickerPlacement = placement;
+                              state.reactionPickerMsgId = msgDomId;
                             }
-                            state.reactionPickerPlacement = placement;
-                            state.reactionPickerMsgId = msgDomId;
-                          }
-                          render();
+                            render();
+                          },
                         },
-                      },
-                      iconEl('smile'),
-                    ),
-                    h(
-                      'button',
-                      {
-                        type: 'button',
-                        className: 'msg-reply-btn',
-                        title: 'Reply',
-                        'aria-label': `Reply to ${isMine ? 'your message' : formatHandle(msg.senderUsername)}`,
-                        onClick: startReply,
-                      },
-                      iconEl('reply'),
-                    ),
-                  )
-                : null;
+                        iconEl('smile'),
+                      ),
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'msg-reply-btn',
+                          title: 'Reply',
+                          'aria-label': `Reply to ${isMine ? 'your message' : formatHandle(msg.senderUsername)}`,
+                          onClick: startReply,
+                        },
+                        iconEl('reply'),
+                      ),
+                    )
+                  : null;
 
-              const bubbleEl = h(
-                'div',
-                {
-                  className: `bubble ${msg.decryptionError ? 'error' : `${isMine ? 'mine' : 'theirs'} ${msgTone}`} ${isMine ? 'clickable' : ''}`,
-                  title: isMine ? 'Click for delivery details' : null,
-                  role: isMine ? 'button' : null,
-                  tabindex: isMine ? '0' : null,
-                  'aria-label': isMine ? 'Message — click for delivery details' : null,
-                  onClick: isMine
-                    ? () => {
-                        if (window.getSelection && String(window.getSelection()).trim()) return;
-                        state.msgDetailsId = msgDomId;
-                        state.msgDetailsError = '';
-                        render();
-                      }
-                    : null,
-                  onKeydown: isMine
-                    ? (e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
+                const bubbleEl = h(
+                  'div',
+                  {
+                    className: `bubble ${msg.decryptionError ? 'error' : `${isMine ? 'mine' : 'theirs'} ${msgTone}`} ${isMine ? 'clickable' : ''}`,
+                    title: isMine ? 'Click for delivery details' : null,
+                    role: isMine ? 'button' : null,
+                    tabindex: isMine ? '0' : null,
+                    'aria-label': isMine ? 'Message — click for delivery details' : null,
+                    onClick: isMine
+                      ? () => {
+                          if (window.getSelection && String(window.getSelection()).trim()) return;
                           state.msgDetailsId = msgDomId;
                           state.msgDetailsError = '';
                           render();
                         }
-                      }
-                    : null,
-                },
-                isGroup && !isMine && !isGrouped
-                  ? h(
-                      'div',
-                      { className: 'bubble-sender-row' },
-                      h('p', { className: `bubble-sender ${msgTone}`, text: formatHandle(msg.senderUsername) }),
-                      senderIsGoogle
-                        ? h('span', { className: 'bubble-sender-inline', text: '· Google account' })
-                        : null,
-                    )
-                  : null,
-                msg.replyTo && !msg.decryptionError
-                  ? h(
-                      'button',
-                      {
-                        type: 'button',
-                        className: 'bubble-reply-quote',
-                        title: 'Jump to replied message',
-                        'aria-label': `Jump to message from ${formatReplyAuthor(msg.replyTo.sender)}`,
-                        onClick: (e) => jumpToTarget(e, msg.replyTo.id),
-                        onKeydown: (e) => {
+                      : null,
+                    onKeydown: isMine
+                      ? (e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
-                            jumpToTarget(e, msg.replyTo.id);
+                            state.msgDetailsId = msgDomId;
+                            state.msgDetailsError = '';
+                            render();
                           }
-                        },
-                      },
-                      h('span', { className: 'bubble-reply-sender', text: formatReplyAuthor(msg.replyTo.sender) }),
-                      h('span', { className: 'bubble-reply-text', text: msg.replyTo.text || 'Message' }),
-                    )
-                  : null,
-                h('p', { className: 'bubble-text', text: msg.decryptionError || msg.plaintext }),
-                state.inspectCiphertext
-                  ? h(
-                      'div',
-                      { className: 'cipher-block' },
-                      h('p', {
-                        className: 'cipher-title',
-                        text:
-                          msg.storageState === 'relay-pending'
-                            ? `Encrypted relay in Firebase (${msg.algorithm})`
-                            : `Stored locally encrypted (${msg.algorithm})`,
-                      }),
-                      h('p', { className: 'cipher-val', text: msg.ciphertext }),
-                      h('p', { className: 'cipher-val', style: 'margin-top:4px;opacity:0.8;', text: `IV: ${msg.iv}` }),
-                    )
-                  : null,
-                h(
-                  'div',
-                  { className: 'bubble-footer' },
-                  h('span', { className: 'bubble-time tabular', text: formatMsgTime(msg.createdAt) }),
-                ),
-              );
-
-              const reactionsRow =
-                groupedReactions.length > 0
-                  ? h(
-                      'div',
-                      { className: 'msg-reactions-row', 'data-key': 'reactions-row', role: 'group', 'aria-label': 'Message reactions' },
-                      ...groupedReactions.map((entry) => {
-                        const reactorNames = entry.actors
-                          .map((a) => (a === myUsernameNorm ? 'You' : formatHandle(a)))
-                          .join(', ');
-                        return h(
-                          'button',
-                          {
-                            type: 'button',
-                            className: `msg-reaction-pill ${entry.mine ? `mine ${msgTone}` : ''}`,
-                            title: entry.mine
-                              ? `${reactorNames} (click to remove your reaction)`
-                              : `${reactorNames} (click to react with ${entry.emoji})`,
-                            'aria-label': `${entry.emoji} reaction by ${reactorNames}`,
-                            'aria-pressed': entry.mine ? 'true' : 'false',
-                            onClick: (e) => {
-                              e.stopPropagation();
-                              sendReactionForMessage(msgDomId, entry.emoji);
-                            },
+                        }
+                      : null,
+                  },
+                  isGroup && !isMine && !isGrouped
+                    ? h(
+                        'div',
+                        { className: 'bubble-sender-row' },
+                        h('p', { className: `bubble-sender ${msgTone}`, text: formatHandle(msg.senderUsername) }),
+                        senderIsGoogle
+                          ? h('span', { className: 'bubble-sender-inline', text: '· Google account' })
+                          : null,
+                      )
+                    : null,
+                  msg.replyTo && !msg.decryptionError
+                    ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'bubble-reply-quote',
+                          title: 'Jump to replied message',
+                          'aria-label': `Jump to message from ${formatReplyAuthor(msg.replyTo.sender)}`,
+                          onClick: (e) => jumpToTarget(e, msg.replyTo.id),
+                          onKeydown: (e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              jumpToTarget(e, msg.replyTo.id);
+                            }
                           },
-                          h('span', { className: 'msg-reaction-emoji', text: entry.emoji }),
-                          h('span', { className: 'msg-reaction-count', text: String(entry.count) }),
-                        );
-                      }),
+                        },
+                        h('span', { className: 'bubble-reply-sender', text: formatReplyAuthor(msg.replyTo.sender) }),
+                        h('span', { className: 'bubble-reply-text', text: msg.replyTo.text || 'Message' }),
+                      )
+                    : null,
+                  h('p', { className: 'bubble-text', text: msg.decryptionError || msg.plaintext }),
+                  state.inspectCiphertext
+                    ? h(
+                        'div',
+                        { className: 'cipher-block' },
+                        h('p', {
+                          className: 'cipher-title',
+                          text:
+                            msg.storageState === 'relay-pending'
+                              ? `Encrypted relay in Firebase (${msg.algorithm})`
+                              : `Stored locally encrypted (${msg.algorithm})`,
+                        }),
+                        h('p', { className: 'cipher-val', text: msg.ciphertext }),
+                        h('p', { className: 'cipher-val', style: 'margin-top:4px;opacity:0.8;', text: `IV: ${msg.iv}` }),
+                      )
+                    : null,
+                  h(
+                    'div',
+                    { className: 'bubble-footer' },
+                    h('span', { className: 'bubble-time tabular', text: formatMsgTime(msg.createdAt) }),
+                  ),
+                );
+
+                const reactionsRow =
+                  groupedReactions.length > 0
+                    ? h(
+                        'div',
+                        { className: 'msg-reactions-row', 'data-key': 'reactions-row', role: 'group', 'aria-label': 'Message reactions' },
+                        ...groupedReactions.map((entry) => {
+                          const reactorNames = entry.actors
+                            .map((a) => (a === myUsernameNorm ? 'You' : formatHandle(a)))
+                            .join(', ');
+                          return h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: `msg-reaction-pill ${entry.mine ? `mine ${msgTone}` : ''}`,
+                              title: entry.mine
+                                ? `${reactorNames} (click to remove your reaction)`
+                                : `${reactorNames} (click to react with ${entry.emoji})`,
+                              'aria-label': `${entry.emoji} reaction by ${reactorNames}`,
+                              'aria-pressed': entry.mine ? 'true' : 'false',
+                              onClick: (e) => {
+                                e.stopPropagation();
+                                sendReactionForMessage(msgDomId, entry.emoji);
+                              },
+                            },
+                            h('span', { className: 'msg-reaction-emoji', text: entry.emoji }),
+                            h('span', { className: 'msg-reaction-count', text: String(entry.count) }),
+                          );
+                        }),
+                      )
+                    : null;
+
+                msgInner.appendChild(
+                  h(
+                    'div',
+                    {
+                      className: `msg-row ${isMine ? 'mine' : 'theirs'} ${isGrouped ? 'grouped' : ''} ${groupedReactions.length > 0 ? 'has-reactions' : ''} ${pickerOpen ? 'picker-open' : ''}`,
+                      'data-msg-id': msgDomId,
+                    },
+                    h(
+                      'div',
+                      { className: 'msg-bubble-line', 'data-key': 'bubble-line' },
+                      isMine ? actionsWrap : bubbleEl,
+                      isMine ? bubbleEl : actionsWrap,
+                    ),
+                    reactionsRow,
+                    pickerCtx
+                      ? h(
+                          'div',
+                          {
+                            className: `reaction-picker reaction-picker-desktop ${state.reactionPickerPlacement === 'bottom' ? 'place-bottom' : 'place-top'}`,
+                            'data-key': 'reaction-picker',
+                            role: 'dialog',
+                            'aria-label': 'Message reactions and actions',
+                            onClick: (e) => e.stopPropagation(),
+                          },
+                          ...buildReactionPickerContents(pickerCtx),
+                        )
+                      : null,
+                  ),
+                );
+              } else if (entry.kind === 'media') {
+                const item = entry.data;
+                const isMine = item.direction === 'out';
+                const senderUsername = isMine ? state.user.username : (item.senderUsername || item.peer);
+                const itemTimeMs = new Date(entry.createdAt).getTime() || 0;
+                const isGrouped =
+                  !dateChanged &&
+                  prevSender === senderUsername &&
+                  Math.abs(itemTimeMs - prevTimeMs) <= 5 * 60 * 1000;
+                prevSender = senderUsername;
+                prevTimeMs = itemTimeMs;
+
+                const senderRec = activeConv.peersMap && activeConv.peersMap[senderUsername];
+                const senderIsGoogle = isGoogleAccount(senderRec || senderUsername);
+                const itemDomId = `media:${item.transferId}`;
+                const canInteract = !dmBlock.blocked;
+                const isImg = SAFE_IMAGE_MIMES.has(item.mime) && Boolean(item.objectUrl);
+                const isVid = SAFE_VIDEO_MIMES.has(item.mime) && Boolean(item.objectUrl);
+                const isActiveTransfer =
+                  item.status === 'preparing' ||
+                  item.status === 'waiting' ||
+                  item.status === 'connecting' ||
+                  item.status === 'sending' ||
+                  item.status === 'receiving';
+                const statusLabel =
+                  item.status === 'preparing'
+                    ? 'Preparing encrypted P2P transfer...'
+                    : item.status === 'waiting'
+                      ? `Waiting for ${formatHandle(item.peer)} to open chat...`
+                      : item.status === 'connecting'
+                        ? 'Establishing direct P2P link...'
+                        : item.status === 'sending'
+                          ? `Sending directly · ${item.progress || 0}%`
+                          : item.status === 'receiving'
+                            ? `Receiving directly · ${item.progress || 0}%`
+                            : item.status === 'done'
+                              ? `${isMine ? 'Sent' : 'Received'} directly · P2P`
+                              : item.error || 'Transfer failed';
+                const iconName = SAFE_IMAGE_MIMES.has(item.mime)
+                  ? 'image'
+                  : SAFE_VIDEO_MIMES.has(item.mime)
+                    ? 'video'
+                    : 'file';
+
+                const startMediaReply = (e) => {
+                  if (e) e.stopPropagation();
+                  state.reactionPickerMsgId = null;
+                  state.replyTo = {
+                    id: itemDomId,
+                    sender: senderUsername,
+                    text: `${isImg ? '📷 Photo' : isVid ? '🎥 Video' : '📎 File'}: ${item.name}`,
+                  };
+                  state.jumpNotice = '';
+                  render();
+                  const c = document.getElementById('composer-input');
+                  if (c) c.focus();
+                };
+
+                const mediaActionsWrap = canInteract
+                  ? h(
+                      'div',
+                      { className: 'msg-actions' },
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'msg-reply-btn',
+                          title: 'Reply',
+                          'aria-label': `Reply to ${isMine ? 'your file' : formatHandle(senderUsername)}`,
+                          onClick: startMediaReply,
+                        },
+                        iconEl('reply'),
+                      ),
+                      item.objectUrl && (item.status === 'done' || isMine)
+                        ? h(
+                            'a',
+                            {
+                              className: 'msg-reply-btn',
+                              title: `Save ${item.name}`,
+                              'aria-label': `Save ${item.name}`,
+                              href: item.objectUrl,
+                              download: item.name,
+                            },
+                            iconEl('download'),
+                          )
+                        : null,
                     )
                   : null;
 
-              msgInner.appendChild(
-                h(
+                const mediaCardEl = h(
                   'div',
                   {
-                    className: `msg-row ${isMine ? 'mine' : 'theirs'} ${isGrouped ? 'grouped' : ''} ${groupedReactions.length > 0 ? 'has-reactions' : ''} ${pickerOpen ? 'picker-open' : ''}`,
-                    'data-msg-id': msgDomId,
+                    className: `p2p-media-card ${isMine ? 'mine' : 'theirs'} ${activeHasGoogle ? 'pink' : ''} ${isGrouped ? 'grouped' : ''}`,
+                    'data-key': `media-card:${item.transferId}`,
                   },
-                  h(
-                    'div',
-                    { className: 'msg-bubble-line', 'data-key': 'bubble-line' },
-                    isMine ? actionsWrap : bubbleEl,
-                    isMine ? bubbleEl : actionsWrap,
-                  ),
-                  reactionsRow,
-                  pickerCtx
+                  isGroup && !isMine && !isGrouped
                     ? h(
                         'div',
-                        {
-                          className: `reaction-picker reaction-picker-desktop ${state.reactionPickerPlacement === 'bottom' ? 'place-bottom' : 'place-top'}`,
-                          'data-key': 'reaction-picker',
-                          role: 'dialog',
-                          'aria-label': 'Message reactions and actions',
-                          onClick: (e) => e.stopPropagation(),
-                        },
-                        ...buildReactionPickerContents(pickerCtx),
+                        { className: 'bubble-sender-row', style: 'padding:8px 12px 2px;' },
+                        h('p', { className: `bubble-sender ${msgTone}`, text: formatHandle(senderUsername) }),
+                        senderIsGoogle ? h('span', { className: 'bubble-sender-inline', text: '· Google account' }) : null,
                       )
                     : null,
-                ),
-              );
+                  isImg
+                    ? h(
+                        'div',
+                        { className: 'p2p-media-preview' },
+                        h('img', {
+                          className: 'p2p-media-img',
+                          src: item.objectUrl,
+                          alt: item.name,
+                          loading: 'lazy',
+                          onClick: () => {
+                            state.mediaLightbox = { url: item.objectUrl, name: item.name, mime: item.mime };
+                            render();
+                          },
+                        }),
+                      )
+                    : isVid
+                      ? h(
+                          'div',
+                          { className: 'p2p-media-preview' },
+                          h('video', {
+                            className: 'p2p-media-video',
+                            src: item.objectUrl,
+                            controls: 'true',
+                            playsinline: 'true',
+                            preload: 'metadata',
+                          }),
+                        )
+                      : null,
+                  h(
+                    'div',
+                    { className: 'p2p-media-body' },
+                    h(
+                      'div',
+                      { className: 'p2p-media-top' },
+                      h('span', { className: 'p2p-media-icon' }, iconEl(iconName)),
+                      h(
+                        'div',
+                        { className: 'p2p-media-info' },
+                        h('p', { className: 'p2p-media-name', text: item.name }),
+                        h('p', {
+                          className: 'p2p-media-meta tabular',
+                          text: `${formatFileSize(item.size)} · ${item.peerSummary || (isMine ? `to ${formatHandle(item.peer)}` : `from ${formatHandle(senderUsername)}`)}`,
+                        }),
+                      ),
+                    ),
+                    isActiveTransfer
+                      ? h(
+                          'div',
+                          { className: 'p2p-media-progress', role: 'progressbar', 'aria-valuenow': String(item.progress || 0), 'aria-valuemin': '0', 'aria-valuemax': '100' },
+                          h('div', { className: 'p2p-media-progress-bar', style: `width:${Math.max(4, item.progress || 0)}%;` }),
+                        )
+                      : null,
+                    h(
+                      'div',
+                      { className: `p2p-media-status ${item.status === 'failed' ? 'err' : ''}` },
+                      h('span', { text: item.statusDetail || statusLabel }),
+                      h('span', { className: 'tabular', style: 'opacity:0.75;', text: formatMsgTime(item.createdAt) }),
+                    ),
+                    h(
+                      'div',
+                      { className: 'p2p-media-actions' },
+                      item.objectUrl && (item.status === 'done' || isMine)
+                        ? h(
+                            'a',
+                            { className: 'p2p-media-btn', href: item.objectUrl, download: item.name },
+                            iconEl('download'),
+                            h('span', { text: 'Save' }),
+                          )
+                        : null,
+                      isActiveTransfer
+                        ? h('button', {
+                            type: 'button',
+                            className: 'p2p-media-btn danger',
+                            text: 'Cancel',
+                            onClick: () => {
+                              if (item.isGroupBroadcast && Array.isArray(item.broadcastTransfers)) {
+                                for (const t of item.broadcastTransfers) {
+                                  cancelP2PMediaTransfer(activeConv.id, t.transferId, t.peer).catch(() => {});
+                                }
+                              } else {
+                                cancelP2PMediaTransfer(activeConv.id, item.transferId, item.peer);
+                              }
+                            },
+                          })
+                        : item.status === 'failed' || item.status === 'canceled'
+                          ? h('button', {
+                              type: 'button',
+                              className: 'p2p-media-btn',
+                              text: 'Dismiss',
+                              onClick: () => {
+                                const idsToDismiss = item.isGroupBroadcast && Array.isArray(item.broadcastTransfers)
+                                  ? new Set(item.broadcastTransfers.map((x) => x.transferId))
+                                  : new Set([item.transferId]);
+                                const next = (state.mediaByConv[activeConv.id] || []).filter((x) => !idsToDismiss.has(x.transferId));
+                                state.mediaByConv = { ...state.mediaByConv, [activeConv.id]: next };
+                                render();
+                              },
+                            })
+                          : null,
+                    ),
+                  ),
+                );
+
+                msgInner.appendChild(
+                  h(
+                    'div',
+                    {
+                      className: `msg-row ${isMine ? 'mine' : 'theirs'} ${isGrouped ? 'grouped' : ''}`,
+                      'data-msg-id': itemDomId,
+                    },
+                    h(
+                      'div',
+                      { className: 'msg-bubble-line', 'data-key': `media-line:${item.transferId}` },
+                      isMine ? mediaActionsWrap : mediaCardEl,
+                      isMine ? mediaCardEl : mediaActionsWrap,
+                    ),
+                  ),
+                );
+              }
             }
 
             if (activePickerContext) {
@@ -10512,144 +10888,6 @@ Minimum version required to store current data is: `+i+`.
                 );
               }
             }
-          }
-
-          if (activeMediaItems.length > 0) {
-            const mediaList = h('div', { className: 'media-feed-list', 'data-key': 'media-feed' });
-            for (const item of activeMediaItems) {
-              const isMine = item.direction === 'out';
-              const isImg = SAFE_IMAGE_MIMES.has(item.mime) && Boolean(item.objectUrl);
-              const isVid = SAFE_VIDEO_MIMES.has(item.mime) && Boolean(item.objectUrl);
-              const isActiveTransfer =
-                item.status === 'preparing' ||
-                item.status === 'waiting' ||
-                item.status === 'connecting' ||
-                item.status === 'sending' ||
-                item.status === 'receiving';
-              const statusLabel =
-                item.status === 'preparing'
-                  ? 'Preparing encrypted P2P transfer...'
-                  : item.status === 'waiting'
-                    ? `Waiting for ${formatHandle(item.peer)} to open chat...`
-                    : item.status === 'connecting'
-                      ? 'Establishing direct P2P link...'
-                      : item.status === 'sending'
-                        ? `Sending directly · ${item.progress || 0}%`
-                        : item.status === 'receiving'
-                          ? `Receiving directly · ${item.progress || 0}%`
-                          : item.status === 'done'
-                            ? `${isMine ? 'Sent' : 'Received'} directly · P2P`
-                            : item.error || 'Transfer failed';
-              const iconName = SAFE_IMAGE_MIMES.has(item.mime)
-                ? 'image'
-                : SAFE_VIDEO_MIMES.has(item.mime)
-                  ? 'video'
-                  : 'file';
-
-              mediaList.appendChild(
-                h(
-                  'div',
-                  { className: `p2p-media-row ${isMine ? 'mine' : 'theirs'}`, 'data-key': `media:${item.transferId}` },
-                  h(
-                    'div',
-                    { className: `p2p-media-card ${isMine ? 'mine' : ''} ${activeHasGoogle ? 'pink' : ''}` },
-                    isImg
-                      ? h(
-                          'div',
-                          { className: 'p2p-media-preview' },
-                          h('img', {
-                            className: 'p2p-media-img',
-                            src: item.objectUrl,
-                            alt: item.name,
-                            loading: 'lazy',
-                            onClick: () => {
-                              state.mediaLightbox = { url: item.objectUrl, name: item.name, mime: item.mime };
-                              render();
-                            },
-                          }),
-                        )
-                      : isVid
-                        ? h(
-                            'div',
-                            { className: 'p2p-media-preview' },
-                            h('video', {
-                              className: 'p2p-media-video',
-                              src: item.objectUrl,
-                              controls: 'true',
-                              playsinline: 'true',
-                              preload: 'metadata',
-                            }),
-                          )
-                        : null,
-                    h(
-                      'div',
-                      { className: 'p2p-media-body' },
-                      h(
-                        'div',
-                        { className: 'p2p-media-top' },
-                        h('span', { className: 'p2p-media-icon' }, iconEl(iconName)),
-                        h(
-                          'div',
-                          { className: 'p2p-media-info' },
-                          h('p', { className: 'p2p-media-name', text: item.name }),
-                          h('p', {
-                            className: 'p2p-media-meta tabular',
-                            text: `${formatFileSize(item.size)} · ${isMine ? `to ${formatHandle(item.peer)}` : `from ${formatHandle(item.peer)}`}`,
-                          }),
-                        ),
-                      ),
-                      isActiveTransfer
-                        ? h(
-                            'div',
-                            { className: 'p2p-media-progress', role: 'progressbar', 'aria-valuenow': String(item.progress || 0), 'aria-valuemin': '0', 'aria-valuemax': '100' },
-                            h('div', { className: 'p2p-media-progress-bar', style: `width:${Math.max(4, item.progress || 0)}%;` }),
-                          )
-                        : null,
-                      h(
-                        'div',
-                        { className: `p2p-media-status ${item.status === 'failed' ? 'err' : ''}` },
-                        h('span', { text: statusLabel }),
-                        item.status === 'done'
-                          ? h('span', { className: 'tabular', style: 'opacity:0.75;', text: formatMsgTime(item.createdAt) })
-                          : null,
-                      ),
-                      h(
-                        'div',
-                        { className: 'p2p-media-actions' },
-                        item.objectUrl && (item.status === 'done' || isMine)
-                          ? h(
-                              'a',
-                              { className: 'p2p-media-btn', href: item.objectUrl, download: item.name },
-                              iconEl('download'),
-                              h('span', { text: 'Save' }),
-                            )
-                          : null,
-                        isActiveTransfer
-                          ? h('button', {
-                              type: 'button',
-                              className: 'p2p-media-btn danger',
-                              text: 'Cancel',
-                              onClick: () => cancelP2PMediaTransfer(activeConv.id, item.transferId, item.peer),
-                            })
-                          : item.status === 'failed' || item.status === 'canceled'
-                            ? h('button', {
-                                type: 'button',
-                                className: 'p2p-media-btn',
-                                text: 'Dismiss',
-                                onClick: () => {
-                                  const next = (state.mediaByConv[activeConv.id] || []).filter((x) => x.transferId !== item.transferId);
-                                  state.mediaByConv = { ...state.mediaByConv, [activeConv.id]: next };
-                                  render();
-                                },
-                              })
-                            : null,
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }
-            msgInner.appendChild(mediaList);
           }
 
           const sendCurrent = async () => {
