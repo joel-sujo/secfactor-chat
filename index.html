@@ -1951,7 +1951,11 @@ Minimum version required to store current data is: `+i+`.
           if (
             parsed &&
             parsed.type === 'media_signal' &&
-            (parsed.kind === 'offer' || parsed.kind === 'answer' || parsed.kind === 'cancel') &&
+            (parsed.kind === 'offer' ||
+              parsed.kind === 'answer' ||
+              parsed.kind === 'ice' ||
+              parsed.kind === 'cancel' ||
+              parsed.kind === 'relay_offer') &&
             typeof parsed.transferId === 'string' &&
             /^[A-Za-z0-9_-]{8,64}$/.test(parsed.transferId) &&
             typeof parsed.actor === 'string' &&
@@ -1963,6 +1967,7 @@ Minimum version required to store current data is: `+i+`.
               type: 'media_signal',
               kind: parsed.kind,
               transferId: parsed.transferId,
+              batchId: typeof parsed.batchId === 'string' ? parsed.batchId : '',
               actor: normalizeUsername(parsed.actor),
               target: normalizeUsername(parsed.target),
               ts: typeof parsed.ts === 'number' && Number.isFinite(parsed.ts) ? parsed.ts : 0,
@@ -1972,6 +1977,45 @@ Minimum version required to store current data is: `+i+`.
               sha256: typeof parsed.sha256 === 'string' ? parsed.sha256 : '',
               keyB64: typeof parsed.keyB64 === 'string' ? parsed.keyB64 : '',
               sdp: typeof parsed.sdp === 'string' ? parsed.sdp : '',
+              restart: Boolean(parsed.restart),
+              candidates: Array.isArray(parsed.candidates) ? parsed.candidates.slice(0, 12) : [],
+              relayToken: typeof parsed.relayToken === 'string' ? parsed.relayToken : '',
+              via: typeof parsed.via === 'string' ? parsed.via : '',
+            };
+          }
+          if (
+            parsed &&
+            parsed.type === 'media_chunk' &&
+            typeof parsed.transferId === 'string' &&
+            /^[A-Za-z0-9_-]{8,64}$/.test(parsed.transferId) &&
+            typeof parsed.actor === 'string' &&
+            parsed.actor.trim() &&
+            typeof parsed.target === 'string' &&
+            parsed.target.trim() &&
+            typeof parsed.idx === 'number' &&
+            Number.isInteger(parsed.idx) &&
+            parsed.idx >= 0 &&
+            typeof parsed.total === 'number' &&
+            Number.isInteger(parsed.total) &&
+            parsed.total >= 1 &&
+            parsed.total <= 120 &&
+            typeof parsed.data === 'string'
+          ) {
+            return {
+              type: 'media_chunk',
+              transferId: parsed.transferId,
+              batchId: typeof parsed.batchId === 'string' ? parsed.batchId : '',
+              actor: normalizeUsername(parsed.actor),
+              target: normalizeUsername(parsed.target),
+              ts: typeof parsed.ts === 'number' && Number.isFinite(parsed.ts) ? parsed.ts : 0,
+              idx: parsed.idx,
+              total: parsed.total,
+              data: parsed.data,
+              name: typeof parsed.name === 'string' ? parsed.name : '',
+              mime: typeof parsed.mime === 'string' ? parsed.mime : 'application/octet-stream',
+              size: typeof parsed.size === 'number' && Number.isFinite(parsed.size) ? parsed.size : 0,
+              sha256: typeof parsed.sha256 === 'string' ? parsed.sha256 : '',
+              createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : '',
             };
           }
         } catch {
@@ -1981,6 +2025,9 @@ Minimum version required to store current data is: `+i+`.
       }
       function encodeMediaSignalEvent(payload) {
         return `${SYS_EVENT_PREFIX}${JSON.stringify({ ...payload, type: 'media_signal' })}`;
+      }
+      function encodeMediaChunkEvent(payload) {
+        return `${SYS_EVENT_PREFIX}${JSON.stringify({ ...payload, type: 'media_chunk' })}`;
       }
       function getDirectBlockedBy(conv) {
         if (!conv || conv.type === 'group' || !Array.isArray(conv.blockedBy)) return [];
@@ -2014,8 +2061,11 @@ Minimum version required to store current data is: `+i+`.
       function isMediaSignalEvent(msg) {
         return Boolean(msg && msg.systemEvent && msg.systemEvent.type === 'media_signal');
       }
+      function isMediaChunkEvent(msg) {
+        return Boolean(msg && msg.systemEvent && msg.systemEvent.type === 'media_chunk');
+      }
       function isHiddenEvent(msg) {
-        return isReactionEvent(msg) || isMediaSignalEvent(msg);
+        return isReactionEvent(msg) || isMediaSignalEvent(msg) || isMediaChunkEvent(msg);
       }
       function getLastVisibleMessage(list) {
         if (!Array.isArray(list)) return null;
@@ -3931,6 +3981,26 @@ Minimum version required to store current data is: `+i+`.
           }
         },
 
+        // Lightweight single-write ephemeral signal (skips updating conversation lastMessageAt to save writes/broadcasts).
+        async sendEphemeralSignal(convId, senderUsername, recipientUsername, encrypted, clientMsgId) {
+          const database = await ensureDb();
+          const msgPath = `conversations/${convId}/messages/${clientMsgId}`;
+          try {
+            await setDoc(doc(database, 'conversations', convId, 'messages', clientMsgId), {
+              conversationId: convId,
+              clientMsgId,
+              senderUsername,
+              recipientUsername,
+              ciphertext: encrypted.ciphertext,
+              iv: encrypted.iv,
+              algorithm: encrypted.algorithm,
+              createdAt: serverTimestamp(),
+            });
+          } catch (err) {
+            handleFirestoreError(err, OperationType.WRITE, msgPath);
+          }
+        },
+
         async sendGroupEncryptedMessage(convId, senderUsername, recipientEnvelopes, clientMsgId) {
           const database = await ensureDb();
           const convPath = `conversations/${convId}`;
@@ -4781,25 +4851,127 @@ Minimum version required to store current data is: `+i+`.
         await wipeMediaVault();
       }
 
-      // ---------- Direct Peer-to-Peer Encrypted Media (WebRTC, zero Firebase media bytes) ----------
+      // ---------- Direct Peer-to-Peer Encrypted Media (WebRTC + Trickle ICE + E2EE Relay Fallback) ----------
       const MEDIA_VAULT_DB_NAME = 'keylock-media-vault-v1';
       const MEDIA_VAULT_STORE = 'media';
       const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
-      const MEDIA_CHUNK_SIZE = 48 * 1024;
+      const MAX_WS_RELAY_BYTES = 10 * 1024 * 1024;
+      const MAX_LOW_DATA_BYTES = 420 * 1024;
+      const LOW_DATA_CHUNK_BYTES = 6 * 1024;
+      const MEDIA_CHUNK_SIZE = 32 * 1024;
       const MEDIA_SIGNAL_MAX_AGE_MS = 2 * 60 * 1000;
       const MEDIA_WAIT_TIMEOUT_MS = 45 * 1000;
-      const P2P_RTC_CONFIG = {
-        iceServers: [
-          { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
-        ],
+      const MEDIA_DISCONNECT_GRACE_MS = 8 * 1000;
+      const MEDIA_INITIAL_GATHER_MS = 1200;
+      const ICE_CONFIG_TTL_MS = 5 * 60 * 1000;
+      const DEFAULT_P2P_STUN_URLS = [
+        'stun:stun.l.google.com:19302',
+        'stun:stun1.l.google.com:19302',
+        'stun:stun2.l.google.com:19302',
+        'stun:stun3.l.google.com:19302',
+        'stun:stun4.l.google.com:19302',
+        'stun:stun.cloudflare.com:3478',
+      ];
+      const DEFAULT_P2P_RTC_CONFIG = {
+        iceServers: [{ urls: DEFAULT_P2P_STUN_URLS }],
+        iceCandidatePoolSize: 4,
+      };
+      let cachedIceConfig = {
+        rtcConfig: DEFAULT_P2P_RTC_CONFIG,
+        wsRelayAvailable: false,
+        maxRelayBytes: MAX_WS_RELAY_BYTES,
+        fetchedAt: 0,
       };
       const SAFE_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif']);
       const SAFE_VIDEO_MIMES = new Set(['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg']);
 
       const p2pSessions = new Map();
+      const wsRelaySockets = new Map();
+      const pendingOutgoingBuffers = new Map();
+      const incomingRelayChunks = new Map();
       const handledMediaSignalIds = new Set();
       const mediaObjectUrls = new Map();
       const mediaVaultLoadedConvs = new Set();
+
+      function isAndroidWebViewAssetHost() {
+        try {
+          return Boolean(
+            typeof window !== 'undefined' &&
+              window.AndroidBridge &&
+              window.location &&
+              window.location.hostname === 'localhost',
+          );
+        } catch {
+          return false;
+        }
+      }
+
+      async function loadIceConfig() {
+        const now = Date.now();
+        if (cachedIceConfig.fetchedAt > 0 && now - cachedIceConfig.fetchedAt < ICE_CONFIG_TTL_MS) {
+          return cachedIceConfig;
+        }
+        if (isAndroidWebViewAssetHost()) {
+          cachedIceConfig = {
+            rtcConfig: DEFAULT_P2P_RTC_CONFIG,
+            wsRelayAvailable: false,
+            maxRelayBytes: MAX_WS_RELAY_BYTES,
+            fetchedAt: now,
+          };
+          return cachedIceConfig;
+        }
+        try {
+          const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 2500) : null;
+          const resp = await fetch('/api/ice-servers', {
+            cache: 'no-store',
+            signal: ctrl ? ctrl.signal : undefined,
+          });
+          if (timer) clearTimeout(timer);
+          if (resp && resp.ok) {
+            const data = await resp.json();
+            const servers = Array.isArray(data && data.iceServers) && data.iceServers.length > 0
+              ? data.iceServers
+              : DEFAULT_P2P_RTC_CONFIG.iceServers;
+            cachedIceConfig = {
+              rtcConfig: { iceServers: servers, iceCandidatePoolSize: 4 },
+              wsRelayAvailable: Boolean(data && data.wsRelayAvailable),
+              maxRelayBytes: Math.min(MAX_WS_RELAY_BYTES, Number(data && data.maxRelayBytes) || MAX_WS_RELAY_BYTES),
+              fetchedAt: now,
+            };
+            return cachedIceConfig;
+          }
+        } catch {
+          // Static hosting or offline API — continue with default public STUN servers.
+        }
+        cachedIceConfig = {
+          rtcConfig: DEFAULT_P2P_RTC_CONFIG,
+          wsRelayAvailable: false,
+          maxRelayBytes: MAX_WS_RELAY_BYTES,
+          fetchedAt: now,
+        };
+        return cachedIceConfig;
+      }
+
+      function compactSdp(sdp) {
+        const text = String(sdp || '');
+        if (text.length < 8500) return text;
+        return text
+          .split(/\r?\n/)
+          .filter((line) => line && !line.startsWith('a=extmap:') && !line.startsWith('a=rtcp-fb:'))
+          .join('\r\n') + '\r\n';
+      }
+
+      function randomRelayToken() {
+        const bytes = new Uint8Array(24);
+        crypto.getRandomValues(bytes);
+        return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      }
+
+      function buildMediaWsUrl() {
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        return `${proto}//${window.location.host}/media-ws`;
+      }
 
       function sanitizeMediaFileName(rawName) {
         const base = String(rawName || 'file').replace(/\\/g, '/').split('/').pop() || 'file';
@@ -5084,20 +5256,40 @@ Minimum version required to store current data is: `+i+`.
 
       function closeP2PSession(transferId) {
         const sess = p2pSessions.get(transferId);
-        if (!sess) return;
-        if (sess.timeoutId) {
-          clearTimeout(sess.timeoutId);
-          sess.timeoutId = null;
+        if (sess) {
+          if (sess.timeoutId) {
+            clearTimeout(sess.timeoutId);
+            sess.timeoutId = null;
+          }
+          if (sess.disconnectTimer) {
+            clearTimeout(sess.disconnectTimer);
+            sess.disconnectTimer = null;
+          }
+          if (sess.iceFlushTimer) {
+            clearTimeout(sess.iceFlushTimer);
+            sess.iceFlushTimer = null;
+          }
+          try { if (sess.dc) sess.dc.close(); } catch { /* ignore */ }
+          try { if (sess.pc) sess.pc.close(); } catch { /* ignore */ }
+          p2pSessions.delete(transferId);
         }
-        try { if (sess.dc) sess.dc.close(); } catch { /* ignore */ }
-        try { if (sess.pc) sess.pc.close(); } catch { /* ignore */ }
-        p2pSessions.delete(transferId);
+        const ws = wsRelaySockets.get(transferId);
+        if (ws) {
+          wsRelaySockets.delete(transferId);
+          try { ws.close(); } catch { /* ignore */ }
+        }
       }
 
       function closeAllP2PTransfers() {
         for (const id of Array.from(p2pSessions.keys())) {
           closeP2PSession(id);
         }
+        for (const ws of wsRelaySockets.values()) {
+          try { ws.close(); } catch { /* ignore */ }
+        }
+        wsRelaySockets.clear();
+        pendingOutgoingBuffers.clear();
+        incomingRelayChunks.clear();
         handledMediaSignalIds.clear();
         mediaVaultLoadedConvs.clear();
         revokeAllMediaUrls();
@@ -5105,7 +5297,7 @@ Minimum version required to store current data is: `+i+`.
         state.mediaLightbox = null;
       }
 
-      async function waitForIceGathering(pc, timeoutMs = 3000) {
+      async function waitForIceGathering(pc, timeoutMs = MEDIA_INITIAL_GATHER_MS) {
         if (!pc || pc.iceGatheringState === 'complete') return;
         await new Promise((resolve) => {
           let done = false;
@@ -5124,7 +5316,7 @@ Minimum version required to store current data is: `+i+`.
         });
       }
 
-      async function sendMediaSignalMessage(convId, recipientUsername, payload) {
+      async function sendMediaSignalMessage(convId, recipientUsername, payload, ephemeral = false) {
         if (!state.user || !state.keyBundle) throw new Error('Not signed in.');
         const target = normalizeUsername(recipientUsername);
         const me = normalizeUsername(state.user.username);
@@ -5150,11 +5342,79 @@ Minimum version required to store current data is: `+i+`.
         if (encrypted.ciphertext.length > 15800) {
           throw new Error('Peer-to-peer connection descriptor exceeded signaling limit.');
         }
-        await fb.sendEncryptedMessage(convId, me, target, encrypted, sigMsgId);
+        if (ephemeral && typeof fb.sendEphemeralSignal === 'function') {
+          await fb.sendEphemeralSignal(convId, me, target, encrypted, sigMsgId);
+        } else {
+          await fb.sendEncryptedMessage(convId, me, target, encrypted, sigMsgId);
+        }
+      }
+
+      function attachTrickleIce(pc, sess, convId, peerUsername) {
+        sess.outCandidates = [];
+        sess.pendingCandidates = sess.pendingCandidates || [];
+        sess.iceFlushTimer = null;
+
+        const flushCandidates = () => {
+          sess.iceFlushTimer = null;
+          if (!sess.outCandidates.length || sess.completed || p2pSessions.get(sess.transferId) !== sess) {
+            sess.outCandidates = [];
+            return;
+          }
+          const batch = sess.outCandidates.splice(0, 8);
+          sendMediaSignalMessage(
+            convId,
+            peerUsername,
+            {
+              kind: 'ice',
+              transferId: sess.transferId,
+              candidates: batch,
+            },
+            true,
+          ).catch(() => {});
+          if (sess.outCandidates.length > 0 && !sess.completed && p2pSessions.get(sess.transferId) === sess) {
+            sess.iceFlushTimer = setTimeout(flushCandidates, 180);
+          }
+        };
+
+        pc.onicecandidate = (evt) => {
+          if (!evt || !evt.candidate || sess.completed || p2pSessions.get(sess.transferId) !== sess) return;
+          const json = typeof evt.candidate.toJSON === 'function' ? evt.candidate.toJSON() : evt.candidate;
+          if (!json || !json.candidate) return;
+          sess.outCandidates.push({
+            candidate: json.candidate,
+            sdpMid: json.sdpMid != null ? json.sdpMid : null,
+            sdpMLineIndex: json.sdpMLineIndex != null ? json.sdpMLineIndex : null,
+          });
+          if (sess.outCandidates.length >= 6) {
+            if (sess.iceFlushTimer) {
+              clearTimeout(sess.iceFlushTimer);
+              sess.iceFlushTimer = null;
+            }
+            flushCandidates();
+          } else if (!sess.iceFlushTimer) {
+            sess.iceFlushTimer = setTimeout(flushCandidates, 180);
+          }
+        };
+      }
+
+      async function flushPendingRemoteCandidates(sess) {
+        if (!sess || !sess.pc || !sess.pc.remoteDescription || !Array.isArray(sess.pendingCandidates)) return;
+        const queued = sess.pendingCandidates.splice(0, sess.pendingCandidates.length);
+        for (const cand of queued) {
+          try {
+            if (cand && cand.candidate) {
+              await sess.pc.addIceCandidate(cand);
+            }
+          } catch {
+            // ignore stale or duplicate candidate
+          }
+        }
       }
 
       async function cancelP2PMediaTransfer(convId, transferId, peerUsername) {
         closeP2PSession(transferId);
+        pendingOutgoingBuffers.delete(transferId);
+        incomingRelayChunks.delete(transferId);
         upsertMediaItem(convId, {
           transferId,
           status: 'canceled',
@@ -5165,7 +5425,7 @@ Minimum version required to store current data is: `+i+`.
           sendMediaSignalMessage(convId, peerUsername, {
             kind: 'cancel',
             transferId,
-          }).catch(() => {});
+          }, true).catch(() => {});
         }
       }
 
@@ -5173,7 +5433,7 @@ Minimum version required to store current data is: `+i+`.
         const dc = sess.dc;
         if (!dc || dc.readyState !== 'open') throw new Error('Peer-to-peer channel closed.');
         dc.binaryType = 'arraybuffer';
-        dc.bufferedAmountLowThreshold = 256 * 1024;
+        dc.bufferedAmountLowThreshold = 192 * 1024;
         const totalBytes = rawBuffer.byteLength;
         const totalChunks = Math.max(1, Math.ceil(totalBytes / MEDIA_CHUNK_SIZE));
         const prefixBytes = new Uint8Array(await sha256Bytes(`keylock-media-iv:${transferId}`));
@@ -5185,7 +5445,7 @@ Minimum version required to store current data is: `+i+`.
           if (p2pSessions.get(transferId) !== sess || dc.readyState !== 'open') {
             throw new Error('Transfer canceled.');
           }
-          if (dc.bufferedAmount > 1024 * 1024) {
+          if (dc.bufferedAmount > 768 * 1024) {
             await new Promise((resolve) => {
               const onLow = () => {
                 dc.removeEventListener('bufferedamountlow', onLow);
@@ -5220,10 +5480,653 @@ Minimum version required to store current data is: `+i+`.
         dc.send(JSON.stringify({ type: 'done', transferId }));
       }
 
-      async function initiateSingleP2PTransfer(conv, recipientUsername, fileInfo, batchId = '', saveLocal = true, initialCreatedAt = '') {
+      // Ephemeral RAM-only E2EE WebSocket relay fallback (used only when WebRTC is blocked; 0 Firebase media bytes).
+      async function startWsRelayFallback(convId, transferId, recipientUsername, fileInfo, batchId, createdAt) {
+        const pending = pendingOutgoingBuffers.get(transferId);
+        const info = fileInfo || (pending && pending.fileInfo);
+        if (!info) return false;
+        const iceCfg = await loadIceConfig();
+        if (!iceCfg.wsRelayAvailable || info.size > iceCfg.maxRelayBytes) return false;
+
+        closeP2PSession(transferId);
+        const relayToken = randomRelayToken();
+        const fileKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+        const rawKeyBytes = new Uint8Array(await crypto.subtle.exportKey('raw', fileKey));
+        const keyB64 = bytesToBase64(rawKeyBytes);
+        rawKeyBytes.fill(0);
+
+        upsertMediaItem(convId, {
+          transferId,
+          status: 'relay_waiting',
+          via: 'ws-relay',
+          progress: 0,
+          error: '',
+        });
+        if (state.activeConvId === convId) render();
+
+        return new Promise((resolve) => {
+          let settled = false;
+          let started = false;
+          const finish = (ok, errMsg) => {
+            if (settled) return;
+            settled = true;
+            const sock = wsRelaySockets.get(transferId);
+            if (sock) {
+              wsRelaySockets.delete(transferId);
+              try { sock.close(); } catch { /* ignore */ }
+            }
+            if (ok) {
+              pendingOutgoingBuffers.delete(transferId);
+              upsertMediaItem(convId, { transferId, status: 'done', via: 'ws-relay', progress: 100, error: '' });
+            } else {
+              upsertMediaItem(convId, {
+                transferId,
+                status: 'failed',
+                via: '',
+                error: errMsg || 'Direct P2P and relay were both blocked by network firewall.',
+              });
+            }
+            if (state.activeConvId === convId) render();
+            resolve(ok);
+          };
+
+          let ws;
+          try {
+            ws = new WebSocket(buildMediaWsUrl());
+            ws.binaryType = 'arraybuffer';
+          } catch {
+            finish(false, 'Direct P2P blocked and encrypted relay unavailable.');
+            return;
+          }
+          wsRelaySockets.set(transferId, ws);
+
+          const timeoutId = setTimeout(() => {
+            if (!settled) finish(false, `${formatHandle(recipientUsername)} did not connect to encrypted relay in time.`);
+          }, MEDIA_WAIT_TIMEOUT_MS);
+
+          ws.onopen = async () => {
+            try {
+              ws.send(JSON.stringify({ type: 'join', roomId: transferId, token: relayToken, role: 'sender' }));
+              await sendMediaSignalMessage(
+                convId,
+                recipientUsername,
+                {
+                  kind: 'relay_offer',
+                  transferId,
+                  batchId: batchId || transferId,
+                  name: info.name,
+                  mime: info.mime,
+                  size: info.size,
+                  sha256: info.sha256,
+                  keyB64,
+                  relayToken,
+                },
+                true,
+              );
+            } catch (err) {
+              clearTimeout(timeoutId);
+              finish(false, (err && err.message) || 'Could not start encrypted relay.');
+            }
+          };
+
+          ws.onmessage = async (evt) => {
+            if (settled || typeof evt.data !== 'string') return;
+            let ctrl = null;
+            try { ctrl = JSON.parse(evt.data); } catch { return; }
+            if (ctrl.type === 'peer_closed' && !started) {
+              clearTimeout(timeoutId);
+              finish(false, `${formatHandle(recipientUsername)} closed the relay.`);
+              return;
+            }
+            if (ctrl.type === 'ready' && !started) {
+              started = true;
+              clearTimeout(timeoutId);
+              upsertMediaItem(convId, { transferId, status: 'relaying', via: 'ws-relay', progress: 0 });
+              if (state.activeConvId === convId) render();
+              try {
+                const totalBytes = info.rawBuffer.byteLength;
+                const totalChunks = Math.max(1, Math.ceil(totalBytes / MEDIA_CHUNK_SIZE));
+                const prefixBytes = new Uint8Array(await sha256Bytes(`keylock-media-iv:${transferId}`));
+                let sentBytes = 0;
+                let lastUiAt = 0;
+                ws.send(JSON.stringify({ type: 'meta', transferId, totalBytes, totalChunks }));
+                for (let i = 0; i < totalChunks; i++) {
+                  if (settled || ws.readyState !== WebSocket.OPEN) throw new Error('Relay connection closed.');
+                  while (ws.bufferedAmount > 512 * 1024 && ws.readyState === WebSocket.OPEN) {
+                    await new Promise((r) => setTimeout(r, 30));
+                  }
+                  const start = i * MEDIA_CHUNK_SIZE;
+                  const end = Math.min(totalBytes, start + MEDIA_CHUNK_SIZE);
+                  const slice = info.rawBuffer.slice(start, end);
+                  const iv = makeMediaChunkIv(prefixBytes, i);
+                  const encBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, fileKey, slice);
+                  const frame = new Uint8Array(4 + encBuf.byteLength);
+                  new DataView(frame.buffer).setUint32(0, i >>> 0, false);
+                  frame.set(new Uint8Array(encBuf), 4);
+                  ws.send(frame.buffer);
+                  sentBytes += end - start;
+                  const now = Date.now();
+                  if (now - lastUiAt > 120 || i === totalChunks - 1) {
+                    lastUiAt = now;
+                    upsertMediaItem(convId, {
+                      transferId,
+                      status: 'relaying',
+                      via: 'ws-relay',
+                      progress: Math.round((sentBytes / totalBytes) * 100),
+                    });
+                    if (state.activeConvId === convId) render();
+                  }
+                }
+                ws.send(JSON.stringify({ type: 'done', transferId }));
+                setTimeout(() => finish(true), 250);
+              } catch (err) {
+                finish(false, (err && err.message) || 'Encrypted relay interrupted.');
+              }
+            }
+          };
+
+          ws.onerror = () => {
+            clearTimeout(timeoutId);
+            if (!settled) finish(false, 'Direct P2P blocked and encrypted relay failed.');
+          };
+
+          ws.onclose = () => {
+            clearTimeout(timeoutId);
+            if (!settled) finish(false, 'Encrypted relay closed before finishing.');
+          };
+        });
+      }
+
+      async function handleIncomingWsRelayOffer(ev, msg, conv) {
+        const me = normalizeUsername(state.user.username);
+        const safeName = sanitizeMediaFileName(ev.name);
+        const safeMime = normalizeMediaMime(ev.mime);
+        const createdAt = msg.createdAt || new Date().toISOString();
+        if (!ev.relayToken || !ev.keyB64 || !ev.size || ev.size > MAX_WS_RELAY_BYTES) return;
+        closeP2PSession(ev.transferId);
+
+        if (isAndroidWebViewAssetHost()) {
+          upsertMediaItem(conv.id, {
+            transferId: ev.transferId,
+            batchId: ev.batchId || ev.transferId,
+            convId: conv.id,
+            direction: 'in',
+            senderUsername: ev.actor,
+            peer: ev.actor,
+            name: safeName,
+            mime: safeMime,
+            size: ev.size,
+            sha256: ev.sha256,
+            status: 'failed',
+            via: '',
+            progress: 0,
+            error: 'Direct P2P blocked. Relay unavailable on Android — ask sender to use Send compressed.',
+            createdAt,
+          });
+          if (state.activeConvId === conv.id) render();
+          return;
+        }
+
+        upsertMediaItem(conv.id, {
+          transferId: ev.transferId,
+          batchId: ev.batchId || ev.transferId,
+          convId: conv.id,
+          direction: 'in',
+          senderUsername: ev.actor,
+          peer: ev.actor,
+          name: safeName,
+          mime: safeMime,
+          size: ev.size,
+          sha256: ev.sha256,
+          status: 'relaying',
+          via: 'ws-relay',
+          progress: 0,
+          error: '',
+          createdAt,
+        });
+        if (state.activeConvId === conv.id) render();
+
+        try {
+          const rawKeyBytes = base64ToBytes(ev.keyB64);
+          const fileKey = await crypto.subtle.importKey('raw', rawKeyBytes, { name: 'AES-GCM' }, false, ['decrypt']);
+          rawKeyBytes.fill(0);
+          const prefixBytes = new Uint8Array(await sha256Bytes(`keylock-media-iv:${ev.transferId}`));
+          const ws = new WebSocket(buildMediaWsUrl());
+          ws.binaryType = 'arraybuffer';
+          wsRelaySockets.set(ev.transferId, ws);
+
+          const chunks = [];
+          let receivedBytes = 0;
+          let expectedChunks = 0;
+          let lastUiAt = 0;
+          let completed = false;
+          let rxQueue = Promise.resolve();
+
+          const timer = setTimeout(() => {
+            if (!completed) {
+              closeP2PSession(ev.transferId);
+              upsertMediaItem(conv.id, { transferId: ev.transferId, status: 'failed', error: 'Encrypted relay timed out.' });
+              if (state.activeConvId === conv.id) render();
+            }
+          }, MEDIA_WAIT_TIMEOUT_MS);
+
+          ws.onopen = () => {
+            ws.send(JSON.stringify({ type: 'join', roomId: ev.transferId, token: ev.relayToken, role: 'receiver' }));
+          };
+
+          ws.onmessage = (evt) => {
+            rxQueue = rxQueue.then(async () => {
+              if (completed) return;
+              if (typeof evt.data === 'string') {
+                let ctrl = null;
+                try { ctrl = JSON.parse(evt.data); } catch { return; }
+                if (ctrl.type === 'meta') {
+                  expectedChunks = ctrl.totalChunks || 0;
+                  return;
+                }
+                if (ctrl.type === 'done') {
+                  clearTimeout(timer);
+                  const merged = new Uint8Array(receivedBytes);
+                  let offset = 0;
+                  for (let i = 0; i < chunks.length; i++) {
+                    if (!chunks[i]) throw new Error('Missing relay chunk.');
+                    merged.set(chunks[i], offset);
+                    offset += chunks[i].byteLength;
+                  }
+                  if (merged.byteLength !== ev.size || (expectedChunks > 0 && chunks.length !== expectedChunks)) {
+                    throw new Error('Relayed file size mismatch.');
+                  }
+                  const actualSha = await sha256HexFromBuffer(merged.buffer);
+                  if (ev.sha256 && actualSha !== ev.sha256) {
+                    throw new Error('SHA-256 integrity verification failed.');
+                  }
+                  completed = true;
+                  const blob = new Blob([merged.buffer], { type: safeMime });
+                  const objUrl = URL.createObjectURL(blob);
+                  if (mediaObjectUrls.has(ev.transferId)) {
+                    try { URL.revokeObjectURL(mediaObjectUrls.get(ev.transferId)); } catch { /* ignore */ }
+                  }
+                  mediaObjectUrls.set(ev.transferId, objUrl);
+                  upsertMediaItem(conv.id, {
+                    transferId: ev.transferId,
+                    batchId: ev.batchId || ev.transferId,
+                    senderUsername: ev.actor,
+                    status: 'done',
+                    via: 'ws-relay',
+                    progress: 100,
+                    objectUrl: objUrl,
+                    error: '',
+                  });
+                  await mediaVaultSave(me, conv.id, {
+                    transferId: ev.transferId,
+                    batchId: ev.batchId || ev.transferId,
+                    direction: 'in',
+                    senderUsername: ev.actor,
+                    peer: ev.actor,
+                    name: safeName,
+                    mime: safeMime,
+                    size: ev.size,
+                    sha256: actualSha,
+                    createdAt,
+                  }, merged.buffer);
+                  closeP2PSession(ev.transferId);
+                  if (state.activeConvId === conv.id) {
+                    render();
+                    scrollMessagesToBottom();
+                  }
+                }
+                return;
+              }
+              const buf = evt.data instanceof ArrayBuffer ? evt.data : await evt.data.arrayBuffer();
+              if (buf.byteLength <= 20) return;
+              const chunkIndex = new DataView(buf).getUint32(0, false);
+              const cipherBytes = buf.slice(4);
+              const iv = makeMediaChunkIv(prefixBytes, chunkIndex);
+              const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, fileKey, cipherBytes);
+              const plainBytes = new Uint8Array(plainBuf);
+              if (!chunks[chunkIndex]) {
+                chunks[chunkIndex] = plainBytes;
+                receivedBytes += plainBytes.byteLength;
+              }
+              if (receivedBytes > MAX_WS_RELAY_BYTES) throw new Error('Relay file exceeded size limit.');
+              const now = Date.now();
+              if (now - lastUiAt > 120 || receivedBytes >= ev.size) {
+                lastUiAt = now;
+                upsertMediaItem(conv.id, {
+                  transferId: ev.transferId,
+                  status: 'relaying',
+                  via: 'ws-relay',
+                  progress: Math.min(99, Math.round((receivedBytes / ev.size) * 100)),
+                });
+                if (state.activeConvId === conv.id) render();
+              }
+            }).catch((err) => {
+              if (!completed) {
+                clearTimeout(timer);
+                closeP2PSession(ev.transferId);
+                upsertMediaItem(conv.id, {
+                  transferId: ev.transferId,
+                  status: 'failed',
+                  error: (err && err.message) || 'Failed to receive relayed file.',
+                });
+                if (state.activeConvId === conv.id) render();
+              }
+            });
+          };
+
+          ws.onerror = () => {
+            if (!completed) {
+              clearTimeout(timer);
+              closeP2PSession(ev.transferId);
+              upsertMediaItem(conv.id, { transferId: ev.transferId, status: 'failed', error: 'Encrypted relay connection failed.' });
+              if (state.activeConvId === conv.id) render();
+            }
+          };
+        } catch (err) {
+          closeP2PSession(ev.transferId);
+          upsertMediaItem(conv.id, {
+            transferId: ev.transferId,
+            status: 'failed',
+            error: (err && err.message) || 'Could not join encrypted relay.',
+          });
+          if (state.activeConvId === conv.id) render();
+        }
+      }
+
+      // Low-data image compression + tiny auto-deleted E2EE chunk fallback (works on Android & strict firewalls).
+      async function compressImageForRelay(rawBuffer, mime, targetBytes = 180 * 1024) {
+        if (!SAFE_IMAGE_MIMES.has(mime) || (mime === 'image/gif' && rawBuffer.byteLength <= MAX_LOW_DATA_BYTES)) {
+          return { rawBuffer, mime, size: rawBuffer.byteLength, compressed: false };
+        }
+        const blob = new Blob([rawBuffer], { type: mime });
+        const imgUrl = URL.createObjectURL(blob);
+        try {
+          const img = await new Promise((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error('Image decode failed'));
+            el.src = imgUrl;
+          });
+          const steps = [
+            { maxDim: 1280, q: 0.78 },
+            { maxDim: 1024, q: 0.68 },
+            { maxDim: 800, q: 0.58 },
+            { maxDim: 640, q: 0.48 },
+          ];
+          const outMimes = ['image/webp', 'image/jpeg'];
+          let bestBuf = rawBuffer;
+          let bestMime = mime;
+          for (const outMime of outMimes) {
+            for (const step of steps) {
+              const scale = Math.min(1, step.maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+              const w = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+              const hPx = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+              const canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = hPx;
+              const ctx = canvas.getContext('2d');
+              if (!ctx) continue;
+              ctx.drawImage(img, 0, 0, w, hPx);
+              const outBlob = await new Promise((r) => canvas.toBlob(r, outMime, step.q));
+              if (!outBlob || !outBlob.size) continue;
+              if (outBlob.size < bestBuf.byteLength) {
+                bestBuf = await outBlob.arrayBuffer();
+                bestMime = outBlob.type || outMime;
+              }
+              if (outBlob.size <= targetBytes) {
+                return { rawBuffer: bestBuf, mime: bestMime, size: bestBuf.byteLength, compressed: true };
+              }
+            }
+          }
+          return { rawBuffer: bestBuf, mime: bestMime, size: bestBuf.byteLength, compressed: bestBuf !== rawBuffer };
+        } finally {
+          try { URL.revokeObjectURL(imgUrl); } catch { /* ignore */ }
+        }
+      }
+
+      async function sendLowDataCompressedFallback(convId, transferId) {
+        const pending = pendingOutgoingBuffers.get(transferId);
+        if (!pending || !state.user || !state.keyBundle) return;
+        const { conv, recipientUsername, fileInfo, batchId, createdAt } = pending;
+        const me = normalizeUsername(state.user.username);
+        closeP2PSession(transferId);
+
+        upsertMediaItem(convId, { transferId, status: 'relaying', via: 'low-data', progress: 0, error: '' });
+        if (state.activeConvId === convId) render();
+
+        try {
+          let payloadBuf = fileInfo.rawBuffer;
+          let payloadMime = fileInfo.mime;
+          let payloadName = fileInfo.name;
+          if (SAFE_IMAGE_MIMES.has(fileInfo.mime) && fileInfo.size > 160 * 1024) {
+            const comp = await compressImageForRelay(fileInfo.rawBuffer, fileInfo.mime, 180 * 1024);
+            payloadBuf = comp.rawBuffer;
+            payloadMime = comp.mime;
+            if (comp.compressed) {
+              const ext = payloadMime === 'image/webp' ? '.webp' : '.jpg';
+              payloadName = payloadName.replace(/\.[a-z0-9]+$/i, '') + ext;
+            }
+          }
+          if (payloadBuf.byteLength > MAX_LOW_DATA_BYTES) {
+            throw new Error(`Too large for low-data fallback (max ${formatFileSize(MAX_LOW_DATA_BYTES)} after compression). Try Retry P2P on Wi-Fi.`);
+          }
+          const sha256 = await sha256HexFromBuffer(payloadBuf);
+          const bytes = new Uint8Array(payloadBuf);
+          const total = Math.max(1, Math.ceil(bytes.byteLength / LOW_DATA_CHUNK_BYTES));
+          const peer = await getPeerPublicUser(recipientUsername);
+          if (!peer || !peer.encPublicKey) throw new Error(`Could not find public key for ${formatHandle(recipientUsername)}.`);
+
+          let sent = 0;
+          for (let i = 0; i < total; i += 4) {
+            const slicePromises = [];
+            for (let j = i; j < Math.min(total, i + 4); j++) {
+              const chunkBytes = bytes.subarray(j * LOW_DATA_CHUNK_BYTES, Math.min(bytes.byteLength, (j + 1) * LOW_DATA_CHUNK_BYTES));
+              const chunkMsgId = `mchk_${createClientMsgId().slice(0, 24)}`;
+              const payload = {
+                transferId,
+                batchId: batchId || transferId,
+                actor: me,
+                target: recipientUsername,
+                ts: Date.now(),
+                idx: j,
+                total,
+                data: bytesToBase64(chunkBytes),
+              };
+              if (j === 0) {
+                payload.name = payloadName;
+                payload.mime = payloadMime;
+                payload.size = bytes.byteLength;
+                payload.sha256 = sha256;
+                payload.createdAt = createdAt;
+              }
+              const plaintext = encodeMediaChunkEvent(payload);
+              slicePromises.push(
+                encryptMessage({
+                  plaintext,
+                  myEncPrivateKey: state.keyBundle.encPrivateKey,
+                  peerEncPublicKey: peer.encPublicKey,
+                  conversationId: convId,
+                  senderUsername: me,
+                  recipientUsername,
+                  clientMsgId: chunkMsgId,
+                }).then((encrypted) => fb.sendEphemeralSignal(convId, me, recipientUsername, encrypted, chunkMsgId)),
+              );
+            }
+            await Promise.all(slicePromises);
+            sent = Math.min(total, i + 4);
+            upsertMediaItem(convId, {
+              transferId,
+              status: 'relaying',
+              via: 'low-data',
+              progress: Math.round((sent / total) * 100),
+            });
+            if (state.activeConvId === convId) render();
+            if (sent < total) await new Promise((r) => setTimeout(r, 120));
+          }
+          pendingOutgoingBuffers.delete(transferId);
+          upsertMediaItem(convId, {
+            transferId,
+            status: 'done',
+            via: 'low-data',
+            progress: 100,
+            error: '',
+          });
+          if (state.activeConvId === convId) render();
+        } catch (err) {
+          upsertMediaItem(convId, {
+            transferId,
+            status: 'failed',
+            via: '',
+            error: (err && err.message) || 'Low-data encrypted transfer failed.',
+          });
+          if (state.activeConvId === convId) render();
+        }
+      }
+
+      async function handleIncomingMediaChunk(msg, conv) {
+        if (!isMediaChunkEvent(msg) || !state.user || !state.keyBundle || !conv) return;
+        const ev = msg.systemEvent;
+        const me = normalizeUsername(state.user.username);
+        if (ev.actor === me || ev.target !== me) return;
+        if (conv.type !== 'group' && getDirectBlockState(conv, me).blocked) return;
+
+        let entry = incomingRelayChunks.get(ev.transferId);
+        if (!entry) {
+          entry = {
+            chunks: new Map(),
+            total: ev.total,
+            name: '',
+            mime: 'application/octet-stream',
+            size: 0,
+            sha256: '',
+            batchId: ev.batchId || ev.transferId,
+            createdAt: ev.createdAt || msg.createdAt || new Date().toISOString(),
+            actor: ev.actor,
+            completed: false,
+          };
+          incomingRelayChunks.set(ev.transferId, entry);
+        }
+        if (entry.completed) return;
+        if (ev.idx === 0) {
+          entry.name = sanitizeMediaFileName(ev.name || entry.name);
+          entry.mime = normalizeMediaMime(ev.mime || entry.mime);
+          entry.size = ev.size || entry.size;
+          entry.sha256 = ev.sha256 || entry.sha256;
+          entry.batchId = ev.batchId || entry.batchId;
+          entry.createdAt = ev.createdAt || entry.createdAt;
+        }
+        try {
+          entry.chunks.set(ev.idx, base64ToBytes(ev.data));
+        } catch {
+          return;
+        }
+        upsertMediaItem(conv.id, {
+          transferId: ev.transferId,
+          batchId: entry.batchId,
+          convId: conv.id,
+          direction: 'in',
+          senderUsername: entry.actor,
+          peer: entry.actor,
+          name: entry.name || 'attachment',
+          mime: entry.mime,
+          size: entry.size || 0,
+          status: 'relaying',
+          via: 'low-data',
+          progress: Math.min(99, Math.round((entry.chunks.size / entry.total) * 100)),
+          createdAt: entry.createdAt,
+        });
+        if (state.activeConvId === conv.id) render();
+
+        if (entry.chunks.size >= entry.total) {
+          entry.completed = true;
+          try {
+            let totalLen = 0;
+            const ordered = [];
+            for (let i = 0; i < entry.total; i++) {
+              const part = entry.chunks.get(i);
+              if (!part) throw new Error('Missing encrypted chunk.');
+              ordered.push(part);
+              totalLen += part.byteLength;
+            }
+            const merged = new Uint8Array(totalLen);
+            let off = 0;
+            for (const part of ordered) {
+              merged.set(part, off);
+              off += part.byteLength;
+            }
+            const actualSha = await sha256HexFromBuffer(merged.buffer);
+            if (entry.sha256 && actualSha !== entry.sha256) {
+              throw new Error('SHA-256 verification failed.');
+            }
+            const blob = new Blob([merged.buffer], { type: entry.mime });
+            const objUrl = URL.createObjectURL(blob);
+            if (mediaObjectUrls.has(ev.transferId)) {
+              try { URL.revokeObjectURL(mediaObjectUrls.get(ev.transferId)); } catch { /* ignore */ }
+            }
+            mediaObjectUrls.set(ev.transferId, objUrl);
+            upsertMediaItem(conv.id, {
+              transferId: ev.transferId,
+              batchId: entry.batchId,
+              senderUsername: entry.actor,
+              name: entry.name || 'attachment',
+              mime: entry.mime,
+              size: merged.byteLength,
+              sha256: actualSha,
+              status: 'done',
+              via: 'low-data',
+              progress: 100,
+              objectUrl: objUrl,
+              error: '',
+              createdAt: entry.createdAt,
+            });
+            await mediaVaultSave(me, conv.id, {
+              transferId: ev.transferId,
+              batchId: entry.batchId,
+              direction: 'in',
+              senderUsername: entry.actor,
+              peer: entry.actor,
+              name: entry.name || 'attachment',
+              mime: entry.mime,
+              size: merged.byteLength,
+              sha256: actualSha,
+              createdAt: entry.createdAt,
+            }, merged.buffer);
+            incomingRelayChunks.delete(ev.transferId);
+            if (state.activeConvId === conv.id) {
+              render();
+              scrollMessagesToBottom();
+            }
+          } catch (err) {
+            incomingRelayChunks.delete(ev.transferId);
+            upsertMediaItem(conv.id, {
+              transferId: ev.transferId,
+              status: 'failed',
+              error: (err && err.message) || 'Could not reassemble low-data transfer.',
+            });
+            if (state.activeConvId === conv.id) render();
+          }
+        }
+      }
+
+      async function retryP2PMediaTransfer(convId, transferId) {
+        const pending = pendingOutgoingBuffers.get(transferId);
+        if (!pending) return;
+        closeP2PSession(transferId);
+        await initiateSingleP2PTransfer(
+          pending.conv,
+          pending.recipientUsername,
+          pending.fileInfo,
+          pending.batchId,
+          false,
+          pending.createdAt,
+          transferId,
+        );
+      }
+
+      async function initiateSingleP2PTransfer(conv, recipientUsername, fileInfo, batchId = '', saveLocal = true, initialCreatedAt = '', existingTransferId = '') {
         const me = normalizeUsername(state.user.username);
         const convId = conv.id;
-        const transferId = createClientMsgId().slice(0, 24);
+        const transferId = existingTransferId || createClientMsgId().slice(0, 24);
         const createdAt = initialCreatedAt || new Date().toISOString();
         const activeBatchId = batchId || transferId;
         let blobUrl = mediaObjectUrls.get(transferId);
@@ -5231,6 +6134,14 @@ Minimum version required to store current data is: `+i+`.
           blobUrl = URL.createObjectURL(new Blob([fileInfo.rawBuffer], { type: fileInfo.mime }));
           mediaObjectUrls.set(transferId, blobUrl);
         }
+
+        pendingOutgoingBuffers.set(transferId, {
+          conv,
+          recipientUsername,
+          fileInfo,
+          batchId: activeBatchId,
+          createdAt,
+        });
 
         upsertMediaItem(convId, {
           transferId,
@@ -5244,6 +6155,7 @@ Minimum version required to store current data is: `+i+`.
           size: fileInfo.size,
           sha256: fileInfo.sha256,
           status: 'preparing',
+          via: 'p2p',
           progress: 0,
           objectUrl: blobUrl,
           error: '',
@@ -5270,45 +6182,111 @@ Minimum version required to store current data is: `+i+`.
 
         try {
           if (typeof RTCPeerConnection !== 'function') {
-            throw new Error('This browser does not support direct WebRTC peer-to-peer transfers.');
+            const relayed = await startWsRelayFallback(convId, transferId, recipientUsername, fileInfo, activeBatchId, createdAt);
+            if (!relayed) {
+              throw new Error('This browser does not support direct WebRTC P2P.');
+            }
+            return;
           }
+          const iceCfg = await loadIceConfig();
           const fileKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
           const rawKeyBytes = new Uint8Array(await crypto.subtle.exportKey('raw', fileKey));
           const keyB64 = bytesToBase64(rawKeyBytes);
           rawKeyBytes.fill(0);
 
-          const pc = new RTCPeerConnection(P2P_RTC_CONFIG);
+          const pc = new RTCPeerConnection(iceCfg.rtcConfig);
           const dc = pc.createDataChannel('secfactor-media', { ordered: true });
-          const sess = { pc, dc, role: 'sender', convId, peer: recipientUsername, transferId, timeoutId: null, completed: false };
+          const sess = {
+            pc,
+            dc,
+            role: 'sender',
+            convId,
+            peer: recipientUsername,
+            transferId,
+            timeoutId: null,
+            disconnectTimer: null,
+            iceFlushTimer: null,
+            outCandidates: [],
+            pendingCandidates: [],
+            iceRestarted: false,
+            fallbackStarted: false,
+            completed: false,
+          };
           p2pSessions.set(transferId, sess);
+          attachTrickleIce(pc, sess, convId, recipientUsername);
+
+          const triggerFallbackOrFail = async (reasonMsg) => {
+            if (sess.completed || sess.fallbackStarted || p2pSessions.get(transferId) !== sess) return;
+            if (!sess.iceRestarted && pc.signalingState === 'stable') {
+              sess.iceRestarted = true;
+              upsertMediaItem(convId, { transferId, status: 'retrying', progress: 0, error: '' });
+              if (state.activeConvId === convId) render();
+              try {
+                const restartOffer = await pc.createOffer({ iceRestart: true });
+                await pc.setLocalDescription(restartOffer);
+                await waitForIceGathering(pc, MEDIA_INITIAL_GATHER_MS);
+                await sendMediaSignalMessage(
+                  convId,
+                  recipientUsername,
+                  {
+                    kind: 'offer',
+                    transferId,
+                    batchId: activeBatchId,
+                    name: fileInfo.name,
+                    mime: fileInfo.mime,
+                    size: fileInfo.size,
+                    sha256: fileInfo.sha256,
+                    keyB64,
+                    sdp: compactSdp(pc.localDescription ? pc.localDescription.sdp : ''),
+                    restart: true,
+                  },
+                  true,
+                );
+                return;
+              } catch {
+                // fall through to relay fallback
+              }
+            }
+            sess.fallbackStarted = true;
+            closeP2PSession(transferId);
+            if (iceCfg.wsRelayAvailable && fileInfo.size <= iceCfg.maxRelayBytes) {
+              const ok = await startWsRelayFallback(convId, transferId, recipientUsername, fileInfo, activeBatchId, createdAt);
+              if (ok) return;
+            }
+            upsertMediaItem(convId, {
+              transferId,
+              status: 'failed',
+              via: '',
+              error: reasonMsg || 'Direct P2P blocked by firewall/NAT.',
+            });
+            if (state.activeConvId === convId) render();
+          };
 
           sess.timeoutId = setTimeout(() => {
-            if (p2pSessions.get(transferId) === sess && !sess.completed) {
-              closeP2PSession(transferId);
-              upsertMediaItem(convId, {
-                transferId,
-                status: 'failed',
-                error: `${formatHandle(recipientUsername)} did not answer. Both users must be online in chat for direct P2P.`,
-              });
-              if (state.activeConvId === convId) render();
-            }
+            triggerFallbackOrFail(
+              `${formatHandle(recipientUsername)} did not answer over direct P2P. Try Retry or Send compressed.`,
+            );
           }, MEDIA_WAIT_TIMEOUT_MS);
 
           dc.onopen = async () => {
             if (p2pSessions.get(transferId) !== sess) return;
             clearTimeout(sess.timeoutId);
             sess.timeoutId = null;
-            upsertMediaItem(convId, { transferId, status: 'sending', progress: 0 });
+            if (sess.disconnectTimer) {
+              clearTimeout(sess.disconnectTimer);
+              sess.disconnectTimer = null;
+            }
+            upsertMediaItem(convId, { transferId, status: 'sending', via: 'p2p', progress: 0, error: '' });
             if (state.activeConvId === convId) render();
             try {
               await sendBufferOverDataChannel(sess, convId, transferId, fileInfo.rawBuffer, fileKey);
               sess.completed = true;
-              upsertMediaItem(convId, { transferId, status: 'done', progress: 100 });
+              pendingOutgoingBuffers.delete(transferId);
+              upsertMediaItem(convId, { transferId, status: 'done', via: 'p2p', progress: 100 });
               setTimeout(() => closeP2PSession(transferId), 1500);
             } catch (err) {
               if (!sess.completed) {
-                upsertMediaItem(convId, { transferId, status: 'failed', error: (err && err.message) || 'Transfer interrupted.' });
-                closeP2PSession(transferId);
+                triggerFallbackOrFail((err && err.message) || 'Direct P2P transfer interrupted.');
               }
             }
             if (state.activeConvId === convId) render();
@@ -5316,24 +6294,49 @@ Minimum version required to store current data is: `+i+`.
 
           dc.onerror = () => {
             if (!sess.completed && p2pSessions.get(transferId) === sess) {
-              closeP2PSession(transferId);
-              upsertMediaItem(convId, { transferId, status: 'failed', error: 'Direct peer-to-peer connection failed.' });
-              if (state.activeConvId === convId) render();
+              triggerFallbackOrFail('Direct P2P connection failed (blocked by firewall/NAT).');
             }
           };
 
-          pc.onconnectionstatechange = () => {
-            if ((pc.connectionState === 'failed' || pc.connectionState === 'disconnected') && !sess.completed && p2pSessions.get(transferId) === sess) {
-              closeP2PSession(transferId);
-              upsertMediaItem(convId, { transferId, status: 'failed', error: 'Direct P2P connection dropped (network/firewall blocked direct link).' });
-              if (state.activeConvId === convId) render();
+          const handleStateChange = () => {
+            if (sess.completed || p2pSessions.get(transferId) !== sess) return;
+            const st = pc.connectionState;
+            const ist = pc.iceConnectionState;
+            if (st === 'connected' || ist === 'connected' || ist === 'completed') {
+              if (sess.disconnectTimer) {
+                clearTimeout(sess.disconnectTimer);
+                sess.disconnectTimer = null;
+              }
+              return;
+            }
+            if (st === 'failed' || ist === 'failed') {
+              if (sess.disconnectTimer) {
+                clearTimeout(sess.disconnectTimer);
+                sess.disconnectTimer = null;
+              }
+              triggerFallbackOrFail('Direct P2P connection blocked (strict NAT/firewall).');
+            } else if (st === 'disconnected' || ist === 'disconnected') {
+              if (!sess.disconnectTimer) {
+                sess.disconnectTimer = setTimeout(() => {
+                  sess.disconnectTimer = null;
+                  if (!sess.completed && p2pSessions.get(transferId) === sess) {
+                    const cur = pc.connectionState;
+                    const icur = pc.iceConnectionState;
+                    if (cur !== 'connected' && icur !== 'connected' && icur !== 'completed') {
+                      triggerFallbackOrFail('Direct P2P connection dropped (network/firewall blocked link).');
+                    }
+                  }
+                }, MEDIA_DISCONNECT_GRACE_MS);
+              }
             }
           };
+          pc.onconnectionstatechange = handleStateChange;
+          pc.oniceconnectionstatechange = handleStateChange;
 
           const offer = await pc.createOffer();
           await pc.setLocalDescription(offer);
-          await waitForIceGathering(pc, 3000);
-          const localSdp = pc.localDescription ? pc.localDescription.sdp : '';
+          await waitForIceGathering(pc, MEDIA_INITIAL_GATHER_MS);
+          const localSdp = compactSdp(pc.localDescription ? pc.localDescription.sdp : '');
           await sendMediaSignalMessage(convId, recipientUsername, {
             kind: 'offer',
             transferId,
@@ -5346,7 +6349,7 @@ Minimum version required to store current data is: `+i+`.
             sdp: localSdp,
           });
           if (p2pSessions.get(transferId) === sess && !sess.completed) {
-            upsertMediaItem(convId, { transferId, status: 'waiting', progress: 0 });
+            upsertMediaItem(convId, { transferId, status: 'waiting', via: 'p2p', progress: 0 });
             if (state.activeConvId === convId) render();
           }
         } catch (err) {
@@ -5354,6 +6357,7 @@ Minimum version required to store current data is: `+i+`.
           upsertMediaItem(convId, {
             transferId,
             status: 'failed',
+            via: '',
             error: (err && err.message) || 'Could not start peer-to-peer transfer.',
           });
           if (state.activeConvId === convId) render();
@@ -5416,7 +6420,12 @@ Minimum version required to store current data is: `+i+`.
         const ev = msg.systemEvent;
         const me = normalizeUsername(state.user.username);
         if (ev.actor === me || ev.target !== me) return;
-        const sigKey = `${conv.id}:${ev.transferId}:${ev.kind}:${ev.actor}`;
+        const sigKey =
+          ev.kind === 'ice'
+            ? `${conv.id}:${ev.transferId}:ice:${ev.ts}:${(msg.clientMsgId || msg.id || '')}`
+            : ev.kind === 'offer' && ev.restart
+              ? `${conv.id}:${ev.transferId}:offer_restart:${ev.ts}:${ev.actor}`
+              : `${conv.id}:${ev.transferId}:${ev.kind}:${ev.actor}`;
         if (handledMediaSignalIds.has(sigKey)) return;
         handledMediaSignalIds.add(sigKey);
         if (ev.ts && Date.now() - ev.ts > MEDIA_SIGNAL_MAX_AGE_MS) return;
@@ -5432,12 +6441,32 @@ Minimum version required to store current data is: `+i+`.
           return;
         }
 
+        if (ev.kind === 'ice') {
+          const sess = p2pSessions.get(ev.transferId);
+          if (sess && sess.peer === ev.actor && Array.isArray(ev.candidates)) {
+            sess.pendingCandidates = sess.pendingCandidates || [];
+            for (const c of ev.candidates) {
+              if (c && c.candidate) sess.pendingCandidates.push(c);
+            }
+            if (sess.pc && sess.pc.remoteDescription) {
+              await flushPendingRemoteCandidates(sess);
+            }
+          }
+          return;
+        }
+
+        if (ev.kind === 'relay_offer') {
+          await handleIncomingWsRelayOffer(ev, msg, conv);
+          return;
+        }
+
         if (ev.kind === 'answer') {
           const sess = p2pSessions.get(ev.transferId);
           if (sess && sess.role === 'sender' && sess.peer === ev.actor && ev.sdp) {
             try {
               await sess.pc.setRemoteDescription({ type: 'answer', sdp: ev.sdp });
-              upsertMediaItem(conv.id, { transferId: ev.transferId, status: 'connecting', progress: 0 });
+              await flushPendingRemoteCandidates(sess);
+              upsertMediaItem(conv.id, { transferId: ev.transferId, status: 'connecting', via: 'p2p', progress: 0 });
               if (state.activeConvId === conv.id) render();
             } catch {
               closeP2PSession(ev.transferId);
@@ -5450,7 +6479,31 @@ Minimum version required to store current data is: `+i+`.
 
         if (ev.kind === 'offer') {
           if (typeof RTCPeerConnection !== 'function' || !ev.sdp || !ev.keyB64 || !ev.size || ev.size > MAX_MEDIA_BYTES) return;
-          if (p2pSessions.has(ev.transferId)) return;
+          const existingSess = p2pSessions.get(ev.transferId);
+          if (existingSess && ev.restart && existingSess.role === 'receiver' && existingSess.peer === ev.actor) {
+            try {
+              await existingSess.pc.setRemoteDescription({ type: 'offer', sdp: ev.sdp });
+              await flushPendingRemoteCandidates(existingSess);
+              const restartAns = await existingSess.pc.createAnswer();
+              await existingSess.pc.setLocalDescription(restartAns);
+              await waitForIceGathering(existingSess.pc, MEDIA_INITIAL_GATHER_MS);
+              await sendMediaSignalMessage(
+                conv.id,
+                ev.actor,
+                {
+                  kind: 'answer',
+                  transferId: ev.transferId,
+                  sdp: compactSdp(existingSess.pc.localDescription ? existingSess.pc.localDescription.sdp : ''),
+                },
+                true,
+              );
+            } catch {
+              // ignore restart error; timeout/fallback handles it
+            }
+            return;
+          }
+          if (existingSess) return;
+
           const safeName = sanitizeMediaFileName(ev.name);
           const safeMime = normalizeMediaMime(ev.mime);
           const createdAt = msg.createdAt || new Date().toISOString();
@@ -5467,6 +6520,7 @@ Minimum version required to store current data is: `+i+`.
             size: ev.size,
             sha256: ev.sha256,
             status: 'connecting',
+            via: 'p2p',
             progress: 0,
             error: '',
             createdAt,
@@ -5486,13 +6540,28 @@ Minimum version required to store current data is: `+i+`.
           }
 
           try {
+            const iceCfg = await loadIceConfig();
             const rawKeyBytes = base64ToBytes(ev.keyB64);
             const fileKey = await crypto.subtle.importKey('raw', rawKeyBytes, { name: 'AES-GCM' }, false, ['decrypt']);
             rawKeyBytes.fill(0);
             const prefixBytes = new Uint8Array(await sha256Bytes(`keylock-media-iv:${ev.transferId}`));
-            const pc = new RTCPeerConnection(P2P_RTC_CONFIG);
-            const sess = { pc, dc: null, role: 'receiver', convId: conv.id, peer: ev.actor, transferId: ev.transferId, timeoutId: null, completed: false };
+            const pc = new RTCPeerConnection(iceCfg.rtcConfig);
+            const sess = {
+              pc,
+              dc: null,
+              role: 'receiver',
+              convId: conv.id,
+              peer: ev.actor,
+              transferId: ev.transferId,
+              timeoutId: null,
+              disconnectTimer: null,
+              iceFlushTimer: null,
+              outCandidates: [],
+              pendingCandidates: [],
+              completed: false,
+            };
             p2pSessions.set(ev.transferId, sess);
+            attachTrickleIce(pc, sess, conv.id, ev.actor);
 
             const chunks = [];
             let receivedBytes = 0;
@@ -5552,6 +6621,7 @@ Minimum version required to store current data is: `+i+`.
                         batchId: ev.batchId || ev.transferId,
                         senderUsername: ev.actor,
                         status: 'done',
+                        via: 'p2p',
                         progress: 100,
                         objectUrl: objUrl,
                       });
@@ -5593,6 +6663,7 @@ Minimum version required to store current data is: `+i+`.
                     upsertMediaItem(conv.id, {
                       transferId: ev.transferId,
                       status: 'receiving',
+                      via: 'p2p',
                       progress: Math.min(99, Math.round((receivedBytes / ev.size) * 100)),
                     });
                     if (state.activeConvId === conv.id) render();
@@ -5611,24 +6682,56 @@ Minimum version required to store current data is: `+i+`.
               };
             };
 
-            pc.onconnectionstatechange = () => {
-              if ((pc.connectionState === 'failed' || pc.connectionState === 'disconnected') && !sess.completed && p2pSessions.get(ev.transferId) === sess) {
+            const handleRxStateChange = () => {
+              if (sess.completed || p2pSessions.get(ev.transferId) !== sess) return;
+              const st = pc.connectionState;
+              const ist = pc.iceConnectionState;
+              if (st === 'connected' || ist === 'connected' || ist === 'completed') {
+                if (sess.disconnectTimer) {
+                  clearTimeout(sess.disconnectTimer);
+                  sess.disconnectTimer = null;
+                }
+                return;
+              }
+              if (st === 'failed' || ist === 'failed') {
+                if (sess.disconnectTimer) {
+                  clearTimeout(sess.disconnectTimer);
+                  sess.disconnectTimer = null;
+                }
                 closeP2PSession(ev.transferId);
-                upsertMediaItem(conv.id, { transferId: ev.transferId, status: 'failed', error: 'Direct P2P connection dropped.' });
+                upsertMediaItem(conv.id, { transferId: ev.transferId, status: 'failed', error: 'Direct P2P connection blocked.' });
                 if (state.activeConvId === conv.id) render();
+              } else if (st === 'disconnected' || ist === 'disconnected') {
+                if (!sess.disconnectTimer) {
+                  sess.disconnectTimer = setTimeout(() => {
+                    sess.disconnectTimer = null;
+                    if (!sess.completed && p2pSessions.get(ev.transferId) === sess) {
+                      const cur = pc.connectionState;
+                      const icur = pc.iceConnectionState;
+                      if (cur !== 'connected' && icur !== 'connected' && icur !== 'completed') {
+                        closeP2PSession(ev.transferId);
+                        upsertMediaItem(conv.id, { transferId: ev.transferId, status: 'failed', error: 'Direct P2P connection dropped.' });
+                        if (state.activeConvId === conv.id) render();
+                      }
+                    }
+                  }, MEDIA_DISCONNECT_GRACE_MS + 2000);
+                }
               }
             };
+            pc.onconnectionstatechange = handleRxStateChange;
+            pc.oniceconnectionstatechange = handleRxStateChange;
 
             await pc.setRemoteDescription({ type: 'offer', sdp: ev.sdp });
+            await flushPendingRemoteCandidates(sess);
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
-            await waitForIceGathering(pc, 3000);
-            const answerSdp = pc.localDescription ? pc.localDescription.sdp : '';
+            await waitForIceGathering(pc, MEDIA_INITIAL_GATHER_MS);
+            const answerSdp = compactSdp(pc.localDescription ? pc.localDescription.sdp : '');
             await sendMediaSignalMessage(conv.id, ev.actor, {
               kind: 'answer',
               transferId: ev.transferId,
               sdp: answerSdp,
-            });
+            }, true);
           } catch (err) {
             closeP2PSession(ev.transferId);
             upsertMediaItem(conv.id, {
@@ -6937,6 +8040,8 @@ Minimum version required to store current data is: `+i+`.
                     for (const d of decInserted) {
                       if (isMediaSignalEvent(d)) {
                         handleIncomingMediaSignal(d, conv);
+                      } else if (isMediaChunkEvent(d)) {
+                        handleIncomingMediaChunk(d, conv);
                       }
                     }
                     const visibleInserted = decInserted.filter((d) => !isHiddenEvent(d));
@@ -7105,6 +8210,8 @@ Minimum version required to store current data is: `+i+`.
               for (const d of decIncoming) {
                 if (isMediaSignalEvent(d)) {
                   handleIncomingMediaSignal(d, conv);
+                } else if (isMediaChunkEvent(d)) {
+                  handleIncomingMediaChunk(d, conv);
                 }
               }
               const didChange = mergeMessagesIntoState(decIncoming);
@@ -10634,8 +11741,17 @@ Minimum version required to store current data is: `+i+`.
                   item.status === 'preparing' ||
                   item.status === 'waiting' ||
                   item.status === 'connecting' ||
+                  item.status === 'retrying' ||
+                  item.status === 'relay_waiting' ||
+                  item.status === 'relaying' ||
                   item.status === 'sending' ||
                   item.status === 'receiving';
+                const doneLabel =
+                  item.via === 'ws-relay'
+                    ? `${isMine ? 'Sent' : 'Received'} via encrypted relay`
+                    : item.via === 'low-data'
+                      ? `${isMine ? 'Sent' : 'Received'} via low-data relay`
+                      : `${isMine ? 'Sent' : 'Received'} directly · P2P`;
                 const statusLabel =
                   item.status === 'preparing'
                     ? 'Preparing encrypted P2P transfer...'
@@ -10643,13 +11759,19 @@ Minimum version required to store current data is: `+i+`.
                       ? `Waiting for ${formatHandle(item.peer)} to open chat...`
                       : item.status === 'connecting'
                         ? 'Establishing direct P2P link...'
-                        : item.status === 'sending'
-                          ? `Sending directly · ${item.progress || 0}%`
-                          : item.status === 'receiving'
-                            ? `Receiving directly · ${item.progress || 0}%`
-                            : item.status === 'done'
-                              ? `${isMine ? 'Sent' : 'Received'} directly · P2P`
-                              : item.error || 'Transfer failed';
+                        : item.status === 'retrying'
+                          ? 'Reconnecting P2P (ICE restart)...'
+                          : item.status === 'relay_waiting'
+                            ? 'Direct P2P blocked · waiting for encrypted relay...'
+                            : item.status === 'relaying'
+                              ? `${item.via === 'low-data' ? 'Sending low-data E2EE' : isMine ? 'Relaying E2EE' : 'Receiving E2EE relay'} · ${item.progress || 0}%`
+                              : item.status === 'sending'
+                                ? `Sending directly · ${item.progress || 0}%`
+                                : item.status === 'receiving'
+                                  ? `Receiving directly · ${item.progress || 0}%`
+                                  : item.status === 'done'
+                                    ? doneLabel
+                                    : item.error || 'Transfer failed';
                 const iconName = SAFE_IMAGE_MIMES.has(item.mime)
                   ? 'image'
                   : SAFE_VIDEO_MIMES.has(item.mime)
@@ -10800,19 +11922,41 @@ Minimum version required to store current data is: `+i+`.
                             },
                           })
                         : item.status === 'failed' || item.status === 'canceled'
-                          ? h('button', {
-                              type: 'button',
-                              className: 'p2p-media-btn',
-                              text: 'Dismiss',
-                              onClick: () => {
-                                const idsToDismiss = item.isGroupBroadcast && Array.isArray(item.broadcastTransfers)
-                                  ? new Set(item.broadcastTransfers.map((x) => x.transferId))
-                                  : new Set([item.transferId]);
-                                const next = (state.mediaByConv[activeConv.id] || []).filter((x) => !idsToDismiss.has(x.transferId));
-                                state.mediaByConv = { ...state.mediaByConv, [activeConv.id]: next };
-                                render();
-                              },
-                            })
+                          ? [
+                              isMine && pendingOutgoingBuffers.has(item.transferId)
+                                ? h('button', {
+                                    type: 'button',
+                                    className: 'p2p-media-btn',
+                                    text: 'Retry P2P',
+                                    onClick: () => retryP2PMediaTransfer(activeConv.id, item.transferId),
+                                  })
+                                : null,
+                              isMine &&
+                              pendingOutgoingBuffers.has(item.transferId) &&
+                              (SAFE_IMAGE_MIMES.has(item.mime) || item.size <= MAX_LOW_DATA_BYTES)
+                                ? h('button', {
+                                    type: 'button',
+                                    className: 'p2p-media-btn',
+                                    text: SAFE_IMAGE_MIMES.has(item.mime) ? 'Send compressed' : 'Send low-data',
+                                    title: 'Sends an encrypted low-data copy that deletes from the server immediately after delivery',
+                                    onClick: () => sendLowDataCompressedFallback(activeConv.id, item.transferId),
+                                  })
+                                : null,
+                              h('button', {
+                                type: 'button',
+                                className: 'p2p-media-btn',
+                                text: 'Dismiss',
+                                onClick: () => {
+                                  const idsToDismiss = item.isGroupBroadcast && Array.isArray(item.broadcastTransfers)
+                                    ? new Set(item.broadcastTransfers.map((x) => x.transferId))
+                                    : new Set([item.transferId]);
+                                  for (const id of idsToDismiss) pendingOutgoingBuffers.delete(id);
+                                  const next = (state.mediaByConv[activeConv.id] || []).filter((x) => !idsToDismiss.has(x.transferId));
+                                  state.mediaByConv = { ...state.mediaByConv, [activeConv.id]: next };
+                                  render();
+                                },
+                              }),
+                            ]
                           : null,
                     ),
                   ),

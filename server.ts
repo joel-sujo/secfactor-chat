@@ -717,6 +717,39 @@ app.get('/api/qr-svg', async (req, res) => {
   }
 });
 
+// ICE server configuration endpoint (public STUN + optional env-configured TURN; zero hardcoded secrets).
+const DEFAULT_PUBLIC_STUN_URLS = [
+  'stun:stun.l.google.com:19302',
+  'stun:stun1.l.google.com:19302',
+  'stun:stun2.l.google.com:19302',
+  'stun:stun.cloudflare.com:3478',
+];
+app.get('/api/ice-servers', (req, res) => {
+  if (!checkRateLimit(req, 'ice-servers', 60, 60 * 1000)) {
+    res.status(429).json({ error: 'Too many requests.' });
+    return;
+  }
+  const iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [
+    { urls: DEFAULT_PUBLIC_STUN_URLS },
+  ];
+  const rawTurnUrls = (process.env.TURN_URLS || '')
+    .split(',')
+    .map((u) => u.trim())
+    .filter((u) => /^(turns?):[^\s]+$/i.test(u));
+  if (rawTurnUrls.length > 0) {
+    const turnEntry: { urls: string[]; username?: string; credential?: string } = {
+      urls: rawTurnUrls,
+    };
+    if (process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) {
+      turnEntry.username = process.env.TURN_USERNAME;
+      turnEntry.credential = process.env.TURN_CREDENTIAL;
+    }
+    iceServers.push(turnEntry);
+  }
+  res.setHeader('Cache-Control', 'private, max-age=300');
+  res.json({ iceServers, wsRelayAvailable: true, maxRelayBytes: 10 * 1024 * 1024 });
+});
+
 // Serve the standalone root index.html and public Firebase config directly.
 const ROOT_INDEX_PATH = path.resolve(process.cwd(), 'index.html');
 const FIREBASE_CONFIG_PATH = path.resolve(process.cwd(), 'firebase-applet-config.json');
@@ -734,7 +767,215 @@ app.get('*', (_req, res) => {
 });
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({ noServer: true });
+const mediaWss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
+
+const MEDIA_RELAY_MAX_ROOMS = 25;
+const MEDIA_RELAY_MAX_BYTES = 10 * 1024 * 1024;
+const MEDIA_RELAY_TTL_MS = 60 * 1000;
+const MEDIA_ROOM_ID_REGEX = /^[A-Za-z0-9_-]{8,64}$/;
+const MEDIA_TOKEN_REGEX = /^[A-Za-z0-9_-]{16,80}$/;
+
+interface MediaRelayRoom {
+  id: string;
+  tokenHash: Buffer;
+  sender: WebSocket | null;
+  receiver: WebSocket | null;
+  bytesRelayed: number;
+  timer: NodeJS.Timeout;
+  closed: boolean;
+}
+
+const mediaRooms = new Map<string, MediaRelayRoom>();
+const mediaIpBuckets = new Map<string, { count: number; resetAtMs: number }>();
+
+function checkMediaWsRate(req: http.IncomingMessage): boolean {
+  const ip =
+    (typeof req.headers['x-forwarded-for'] === 'string'
+      ? req.headers['x-forwarded-for'].split(',')[0]?.trim()
+      : '') ||
+    req.socket.remoteAddress ||
+    'local';
+  const now = Date.now();
+  const existing = mediaIpBuckets.get(ip);
+  if (!existing || existing.resetAtMs <= now) {
+    mediaIpBuckets.set(ip, { count: 1, resetAtMs: now + 60 * 1000 });
+    return true;
+  }
+  if (existing.count >= 40) return false;
+  existing.count++;
+  return true;
+}
+
+function closeMediaRoom(roomId: string, reason = 'done'): void {
+  const room = mediaRooms.get(roomId);
+  if (!room || room.closed) return;
+  room.closed = true;
+  clearTimeout(room.timer);
+  mediaRooms.delete(roomId);
+  for (const sock of [room.sender, room.receiver]) {
+    if (sock && (sock.readyState === WebSocket.OPEN || sock.readyState === WebSocket.CONNECTING)) {
+      try {
+        sock.close(1000, reason);
+      } catch {
+        // ignore close error
+      }
+    }
+  }
+}
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of mediaIpBuckets.entries()) {
+    if (v.resetAtMs <= now) mediaIpBuckets.delete(k);
+  }
+}, 60 * 1000).unref();
+
+// Ephemeral RAM-only E2EE binary relay: server forwards opaque AES-256-GCM chunks and stores nothing.
+mediaWss.on('connection', (ws, req) => {
+  let joinedRoomId: string | null = null;
+  let joinedRole: 'sender' | 'receiver' | null = null;
+  const authTimer = setTimeout(() => {
+    if (!joinedRoomId) ws.close(4001, 'Auth timeout');
+  }, 10000);
+
+  if (!checkMediaWsRate(req)) {
+    clearTimeout(authTimer);
+    ws.close(4029, 'Rate limited');
+    return;
+  }
+
+  ws.on('message', (data, isBinary) => {
+    if (!joinedRoomId || !joinedRole) {
+      if (isBinary) {
+        ws.close(4002, 'Join required');
+        return;
+      }
+      let msg: { type?: string; roomId?: string; token?: string; role?: string };
+      try {
+        msg = JSON.parse(data.toString('utf8'));
+      } catch {
+        ws.close(4002, 'Bad join frame');
+        return;
+      }
+      if (
+        msg.type !== 'join' ||
+        typeof msg.roomId !== 'string' ||
+        !MEDIA_ROOM_ID_REGEX.test(msg.roomId) ||
+        typeof msg.token !== 'string' ||
+        !MEDIA_TOKEN_REGEX.test(msg.token) ||
+        (msg.role !== 'sender' && msg.role !== 'receiver')
+      ) {
+        ws.close(4003, 'Invalid join params');
+        return;
+      }
+      const tokenHash = crypto.createHash('sha256').update(msg.token, 'utf8').digest();
+      let room = mediaRooms.get(msg.roomId);
+      if (!room) {
+        if (mediaRooms.size >= MEDIA_RELAY_MAX_ROOMS) {
+          ws.close(4029, 'Relay busy');
+          return;
+        }
+        room = {
+          id: msg.roomId,
+          tokenHash,
+          sender: null,
+          receiver: null,
+          bytesRelayed: 0,
+          closed: false,
+          timer: setTimeout(() => closeMediaRoom(msg.roomId!, 'timeout'), MEDIA_RELAY_TTL_MS),
+        };
+        mediaRooms.set(msg.roomId, room);
+      } else if (
+        room.tokenHash.length !== tokenHash.length ||
+        !crypto.timingSafeEqual(room.tokenHash, tokenHash)
+      ) {
+        ws.close(4003, 'Unauthorized');
+        return;
+      }
+      if (room[msg.role]) {
+        ws.close(4009, 'Role taken');
+        return;
+      }
+      clearTimeout(authTimer);
+      joinedRoomId = msg.roomId;
+      joinedRole = msg.role;
+      room[msg.role] = ws;
+
+      if (room.sender && room.receiver && room.sender.readyState === WebSocket.OPEN && room.receiver.readyState === WebSocket.OPEN) {
+        room.sender.send(JSON.stringify({ type: 'ready' }));
+        room.receiver.send(JSON.stringify({ type: 'ready' }));
+      }
+      return;
+    }
+
+    const room = mediaRooms.get(joinedRoomId);
+    if (!room || room.closed) {
+      ws.close(1000, 'Room closed');
+      return;
+    }
+    const peer = joinedRole === 'sender' ? room.receiver : room.sender;
+    const size = Buffer.isBuffer(data) ? data.byteLength : Array.isArray(data) ? data.reduce((n, b) => n + b.byteLength, 0) : (data as ArrayBuffer).byteLength;
+    if (size > 0) {
+      room.bytesRelayed += size;
+      if (room.bytesRelayed > MEDIA_RELAY_MAX_BYTES) {
+        closeMediaRoom(joinedRoomId, 'limit');
+        return;
+      }
+    }
+    if (peer && peer.readyState === WebSocket.OPEN) {
+      peer.send(data, { binary: isBinary });
+    }
+    if (!isBinary) {
+      try {
+        const ctrl = JSON.parse(data.toString('utf8')) as { type?: string };
+        if (ctrl.type === 'done') {
+          setTimeout(() => closeMediaRoom(joinedRoomId!, 'done'), 500);
+        }
+      } catch {
+        // ignore non-JSON text frames
+      }
+    }
+  });
+
+  ws.on('close', () => {
+    clearTimeout(authTimer);
+    if (joinedRoomId) {
+      const room = mediaRooms.get(joinedRoomId);
+      if (room && !room.closed) {
+        if (joinedRole && room[joinedRole] === ws) room[joinedRole] = null;
+        if (!room.sender && !room.receiver) {
+          closeMediaRoom(joinedRoomId, 'empty');
+        } else {
+          const other = joinedRole === 'sender' ? room.receiver : room.sender;
+          if (other && other.readyState === WebSocket.OPEN) {
+            other.send(JSON.stringify({ type: 'peer_closed' }));
+          }
+          setTimeout(() => closeMediaRoom(joinedRoomId!, 'peer_left'), 1000);
+        }
+      }
+    }
+  });
+});
+
+server.on('upgrade', (req, socket, head) => {
+  try {
+    const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+    if (pathname === '/ws') {
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        wss.emit('connection', ws, req);
+      });
+    } else if (pathname === '/media-ws') {
+      mediaWss.handleUpgrade(req, socket, head, (ws) => {
+        mediaWss.emit('connection', ws, req);
+      });
+    } else {
+      socket.destroy();
+    }
+  } catch {
+    socket.destroy();
+  }
+});
 
 wss.on('connection', (ws) => {
   let authedUser: string | null = null;
