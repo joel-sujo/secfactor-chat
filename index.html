@@ -213,6 +213,15 @@
       .input::placeholder { color: #647974; }
       .input:focus { border-color: var(--accent); background: var(--surface-elevated); outline: none; }
       .input-with-prefix { padding-left: 32px; padding-right: 40px; }
+      .input-with-suffix { padding-right: 42px; }
+      .pw-toggle {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 28px; height: 28px; border: 0; border-radius: 6px;
+        background: transparent; color: var(--ink-subtle); cursor: pointer;
+        transition: color 140ms ease, background 140ms ease;
+      }
+      .pw-toggle:hover { color: var(--ink); background: rgba(255,255,255,0.06); }
+      .pw-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
       .textarea {
         width: 100%; border: 1px solid var(--line-strong); border-radius: 8px;
@@ -2055,6 +2064,8 @@ Minimum version required to store current data is: `+i+`.
         ban: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>',
         expand: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>',
         trash: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
+        eye: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>',
+        eyeOff: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>',
       };
 
       function iconEl(name, color) {
@@ -2246,6 +2257,60 @@ Minimum version required to store current data is: `+i+`.
         const masterBits = new Uint8Array(
           await crypto.subtle.deriveBits(
             { name: 'PBKDF2', hash: 'SHA-512', salt, iterations: 100000 },
+            baseKey,
+            512,
+          ),
+        );
+        const auth = await importP256FromSeed(masterBits.subarray(0, 32), 'ECDSA');
+        const encPair = await importP256FromSeed(masterBits.subarray(32, 64), 'ECDH');
+        keyDigest.fill(0);
+        masterBits.fill(0);
+        const fpRaw = await sha256Bytes(
+          `keylock-fp-v2:${auth.pubJwk.x}:${auth.pubJwk.y}:${encPair.pubJwk.x}:${encPair.pubJwk.y}`,
+        );
+        return {
+          username: u,
+          authPrivateKey: auth.cryptoKey,
+          authPublicKey: auth.pubJwk,
+          encPrivateKey: encPair.cryptoKey,
+          encPublicKey: encPair.pubJwk,
+          keyFingerprint: bytesToHex(fpRaw),
+        };
+      }
+
+      const PASSWORD_MIN_LENGTH = 7;
+      const PASSWORD_MAX_LENGTH = 199;
+
+      function validateAccountPassword(rawPassword) {
+        const pw = String(rawPassword ?? '');
+        if (pw.length < PASSWORD_MIN_LENGTH || pw.length > PASSWORD_MAX_LENGTH) {
+          return {
+            ok: false,
+            error: `Password must be more than 6 and fewer than 200 characters (${PASSWORD_MIN_LENGTH}–${PASSWORD_MAX_LENGTH}).`,
+          };
+        }
+        if (pw.trim().length === 0) {
+          return { ok: false, error: 'Password cannot consist only of spaces.' };
+        }
+        return { ok: true, length: pw.length };
+      }
+
+      async function derivePasswordKeyBundle(username, rawPassword) {
+        if (!crypto || !crypto.subtle) {
+          throw new Error('Browser cryptography requires HTTPS or localhost.');
+        }
+        const u = normalizeUsername(username);
+        const pw = String(rawPassword ?? '');
+        const check = validateAccountPassword(pw);
+        if (!check.ok) {
+          throw new Error(check.error);
+        }
+        const keyDigest = await sha512Bytes(`keylock-pw-v1:${pw}`);
+        const salt = await sha256Bytes(`keylock-pw-salt-v1:${u}`);
+        const baseKey = await crypto.subtle.importKey('raw', keyDigest, 'PBKDF2', false, ['deriveBits']);
+        const masterBits = new Uint8Array(
+          await crypto.subtle.deriveBits(
+            { name: 'PBKDF2', hash: 'SHA-512', salt, iterations: 150000 },
             baseKey,
             512,
           ),
@@ -2608,10 +2673,137 @@ Minimum version required to store current data is: `+i+`.
         return auth;
       }
 
-      const PEER_CACHE_TTL_MS = 2 * 60 * 1000;
+      const PEER_CACHE_TTL_MS = 15 * 60 * 1000;
+      const PEER_CACHE_STORAGE_KEY = 'keylock-peer-cache-v1';
+      const PEER_CACHE_MAX_ENTRIES = 120;
+      const PREVIEW_STAMP_STORAGE_KEY = 'keylock-preview-stamps-v1';
+      const SEARCH_CACHE_TTL_MS = 30 * 1000;
       const peerCache = new Map();
       const peerInFlight = new Map();
+      const peerForceRefreshCooldown = new Map();
       const lastPreviewStamp = new Map();
+      const searchResultCache = new Map();
+      let previewStampOwner = '';
+
+      function serializePeerForStorage(data) {
+        if (!data || !data.username || !data.authPublicKey || !data.encPublicKey) return null;
+        return {
+          username: data.username,
+          authPublicKey: data.authPublicKey,
+          encPublicKey: data.encPublicKey,
+          keyFingerprint: data.keyFingerprint || '',
+          accountType: data.accountType || undefined,
+          keyUpdatedAt: getTimestampMs(data.keyUpdatedAt) || undefined,
+        };
+      }
+
+      function loadPeerCacheFromStorage() {
+        try {
+          if (!window.localStorage) return;
+          const raw = window.localStorage.getItem(PEER_CACHE_STORAGE_KEY);
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== 'object') return;
+          const now = Date.now();
+          for (const [k, entry] of Object.entries(parsed)) {
+            if (!entry || !entry.data || typeof entry.fetchedAt !== 'number') continue;
+            if (now - entry.fetchedAt >= PEER_CACHE_TTL_MS) continue;
+            if (!entry.data.username || !entry.data.authPublicKey || !entry.data.encPublicKey) continue;
+            peerCache.set(k, { data: entry.data, fetchedAt: entry.fetchedAt });
+          }
+        } catch {
+          // ignore storage parse errors
+        }
+      }
+
+      function persistPeerCacheToStorage() {
+        try {
+          if (!window.localStorage) return;
+          const now = Date.now();
+          const entries = Array.from(peerCache.entries())
+            .filter(([, entry]) => entry && entry.data && now - entry.fetchedAt < PEER_CACHE_TTL_MS)
+            .sort((a, b) => b[1].fetchedAt - a[1].fetchedAt)
+            .slice(0, PEER_CACHE_MAX_ENTRIES);
+          const out = {};
+          for (const [k, entry] of entries) {
+            const safeData = serializePeerForStorage(entry.data);
+            if (safeData) out[k] = { data: safeData, fetchedAt: entry.fetchedAt };
+          }
+          window.localStorage.setItem(PEER_CACHE_STORAGE_KEY, JSON.stringify(out));
+        } catch {
+          // ignore storage quota errors
+        }
+      }
+
+      function setPeerCacheEntry(username, data) {
+        const u = normalizeUsername(username);
+        if (!u || !data) return;
+        peerCache.set(u, { data, fetchedAt: Date.now() });
+        persistPeerCacheToStorage();
+      }
+
+      function clearPeerCacheStorage() {
+        peerCache.clear();
+        peerInFlight.clear();
+        peerForceRefreshCooldown.clear();
+        searchResultCache.clear();
+        try { window.localStorage && window.localStorage.removeItem(PEER_CACHE_STORAGE_KEY); } catch { /* ignore */ }
+      }
+
+      function loadPreviewStampsForUser(username) {
+        const u = normalizeUsername(username);
+        lastPreviewStamp.clear();
+        previewStampOwner = u;
+        if (!u) return;
+        try {
+          if (!window.localStorage) return;
+          const raw = window.localStorage.getItem(PREVIEW_STAMP_STORAGE_KEY);
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          if (!parsed || parsed.owner !== u || !parsed.stamps || typeof parsed.stamps !== 'object') return;
+          for (const [convId, stamp] of Object.entries(parsed.stamps)) {
+            if (typeof stamp === 'string' && stamp && stamp !== 'pending') {
+              lastPreviewStamp.set(convId, stamp);
+            }
+          }
+        } catch {
+          // ignore storage errors
+        }
+      }
+
+      let persistPreviewStampTimer = null;
+      function schedulePersistPreviewStamps() {
+        if (persistPreviewStampTimer) return;
+        persistPreviewStampTimer = setTimeout(() => {
+          persistPreviewStampTimer = null;
+          if (!previewStampOwner) return;
+          try {
+            if (!window.localStorage) return;
+            const stamps = {};
+            for (const [convId, stamp] of lastPreviewStamp.entries()) {
+              if (stamp && stamp !== 'pending') stamps[convId] = stamp;
+            }
+            window.localStorage.setItem(
+              PREVIEW_STAMP_STORAGE_KEY,
+              JSON.stringify({ owner: previewStampOwner, stamps }),
+            );
+          } catch {
+            // ignore storage errors
+          }
+        }, 400);
+      }
+
+      function clearPreviewStampsStorage() {
+        lastPreviewStamp.clear();
+        previewStampOwner = '';
+        if (persistPreviewStampTimer) {
+          clearTimeout(persistPreviewStampTimer);
+          persistPreviewStampTimer = null;
+        }
+        try { window.localStorage && window.localStorage.removeItem(PREVIEW_STAMP_STORAGE_KEY); } catch { /* ignore */ }
+      }
+
+      loadPeerCacheFromStorage();
 
       async function getPeerPublicUser(username, forceFresh) {
         const u = normalizeUsername(username);
@@ -2630,7 +2822,7 @@ Minimum version required to store current data is: `+i+`.
             const snap = await getDoc(doc(database, 'users', u));
             if (!snap.exists()) return null;
             const data = snap.data();
-            peerCache.set(u, { data, fetchedAt: Date.now() });
+            setPeerCacheEntry(u, data);
             return data;
           } catch (err) {
             handleFirestoreError(err, OperationType.GET, path);
@@ -2887,7 +3079,9 @@ Minimum version required to store current data is: `+i+`.
           try {
             const snap = await getDoc(doc(database, 'users', u));
             if (!snap.exists()) return null;
-            return snap.data();
+            const data = snap.data();
+            setPeerCacheEntry(u, data);
+            return data;
           } catch (err) {
             handleFirestoreError(err, OperationType.GET, path);
           }
@@ -2957,7 +3151,7 @@ Minimum version required to store current data is: `+i+`.
                   keyFingerprint: bundle.keyFingerprint,
                   keyUpdatedAtMs: Date.now(),
                 };
-            peerCache.set(u, { data: updatedData, fetchedAt: Date.now() });
+            setPeerCacheEntry(u, updatedData);
             return updatedData;
           } catch (err) {
             if (err && (err.code === 'RATE_LIMITED' || (typeof err.message === 'string' && (err.message.includes('not found') || err.message.includes('matches your current'))))) {
@@ -2975,6 +3169,11 @@ Minimum version required to store current data is: `+i+`.
         async searchUsers(rawQuery, me) {
           const qNorm = normalizeUsername((rawQuery || '').replace(/^@+/, ''));
           if (qNorm.length < 3) return [];
+          const cacheKey = `${me || ''}:${qNorm}`;
+          const cached = searchResultCache.get(cacheKey);
+          if (cached && Date.now() - cached.at < SEARCH_CACHE_TTL_MS) {
+            return cached.results;
+          }
           const database = await ensureDb();
           const path = 'users';
           try {
@@ -2984,25 +3183,36 @@ Minimum version required to store current data is: `+i+`.
               where('username', '>=', qNorm),
               where('username', '<=', qNorm + '\uf8ff'),
               orderBy('username'),
-              limit(25),
+              limit(12),
             );
             const snap = await getDocs(prefixQuery);
             for (const docSnap of snap.docs) {
               const data = docSnap.data();
               if (data.username && data.username !== me) {
-                peerCache.set(data.username, { data, fetchedAt: Date.now() });
+                setPeerCacheEntry(data.username, data);
                 seen.set(data.username, data);
               }
             }
             if (isValidActorUsername(qNorm) && qNorm !== me && !seen.has(qNorm)) {
-              const exactSnap = await getDoc(doc(database, 'users', qNorm));
-              if (exactSnap.exists()) {
-                const data = exactSnap.data();
-                peerCache.set(data.username, { data, fetchedAt: Date.now() });
-                seen.set(data.username, data);
+              const exactCached = peerCache.get(qNorm);
+              if (exactCached && Date.now() - exactCached.fetchedAt < PEER_CACHE_TTL_MS) {
+                seen.set(qNorm, exactCached.data);
+              } else {
+                const exactSnap = await getDoc(doc(database, 'users', qNorm));
+                if (exactSnap.exists()) {
+                  const data = exactSnap.data();
+                  setPeerCacheEntry(data.username, data);
+                  seen.set(data.username, data);
+                }
               }
             }
-            return Array.from(seen.values()).sort((a, b) => a.username.localeCompare(b.username));
+            const sorted = Array.from(seen.values()).sort((a, b) => a.username.localeCompare(b.username));
+            searchResultCache.set(cacheKey, { results: sorted, at: Date.now() });
+            if (searchResultCache.size > 40) {
+              const oldestKey = searchResultCache.keys().next().value;
+              searchResultCache.delete(oldestKey);
+            }
+            return sorted;
           } catch (err) {
             handleFirestoreError(err, OperationType.LIST, path);
           }
@@ -3645,22 +3855,14 @@ Minimum version required to store current data is: `+i+`.
           const u = normalizeUsername(rawUsername);
           const sessionRef = doc(database, 'sessions', u);
           try {
-            let result = { ok: false, reason: 'missing' };
-            await runTransaction(database, async (tx) => {
-              const snap = await tx.get(sessionRef);
-              if (!snap.exists()) {
-                result = { ok: false, reason: 'missing' };
-                return;
-              }
-              if (snap.data().clientId !== clientId) {
-                result = { ok: false, reason: 'taken' };
-                return;
-              }
-              tx.update(sessionRef, { lastActiveAt: serverTimestamp() });
-              result = { ok: true };
-            });
-            return result;
+            // Single write with 0 reads; live onSnapshot(sessions/{u}) detects session takeover instantly.
+            await updateDoc(sessionRef, { lastActiveAt: serverTimestamp() });
+            return { ok: true };
           } catch (err) {
+            const code = err && typeof err.code === 'string' ? err.code : '';
+            if (code === 'not-found') {
+              return { ok: false, reason: 'missing' };
+            }
             console.error('Session heartbeat failed:', err);
             return { ok: false, reason: 'error' };
           }
@@ -3876,10 +4078,10 @@ Minimum version required to store current data is: `+i+`.
       };
 
       // ---------- Single-Client Lease & Local Encrypted Vault (IndexedDB) ----------
-      const SESSION_HEARTBEAT_MS = 10 * 1000;
-      const SESSION_LEASE_MS = 5 * 1000;
-      const SESSION_PING_RETRY_LOCK_MS = 5 * 1000;
-      const SESSION_INACTIVE_MS = 20 * 1000;
+      const SESSION_HEARTBEAT_MS = 45 * 1000;
+      const SESSION_LEASE_MS = 55 * 1000;
+      const SESSION_PING_RETRY_LOCK_MS = 15 * 1000;
+      const SESSION_INACTIVE_MS = 120 * 1000;
       const SESSION_CHECK_MS = 1000;
       const KEY_ROTATION_COOLDOWN_MS = 10 * 60 * 1000;
       const LOCK_MARKER_KEY = 'keylock-session-lock-v1';
@@ -4257,7 +4459,8 @@ Minimum version required to store current data is: `+i+`.
       async function wipeAllLocalData() {
         // Clear cookies, in-memory caches, web storage, Cache Storage, and the local encrypted message vault.
         clearAllCookies();
-        peerCache.clear();
+        clearPeerCacheStorage();
+        clearPreviewStampsStorage();
         memoryVaultFallback.clear();
         try { window.sessionStorage && window.sessionStorage.clear(); } catch { /* ignore */ }
         try { window.localStorage && window.localStorage.clear(); } catch { /* ignore */ }
@@ -4280,6 +4483,11 @@ Minimum version required to store current data is: `+i+`.
         regChecking: false,
         regNameStatus: null,
         regError: '',
+        regAuthMethod: 'password',
+        regPassword: '',
+        regPasswordConfirm: '',
+        regPasswordVisible: false,
+        regPwConfirmedSaved: false,
         generatedKey: '',
         pendingBundle: null,
         showFullKey: false,
@@ -4291,7 +4499,9 @@ Minimum version required to store current data is: `+i+`.
 
         signinUsername: '',
         signinKey: '',
-        keyInputMode: 'file',
+        signinPassword: '',
+        signinPasswordVisible: false,
+        keyInputMode: 'password',
         uploadedFileName: '',
         signinError: '',
         signinNotice: '',
@@ -4325,7 +4535,9 @@ Minimum version required to store current data is: `+i+`.
         lockedUser: null,
         lockReason: '',
         unlockKey: '',
-        unlockMode: 'file',
+        unlockPassword: '',
+        unlockPasswordVisible: false,
+        unlockMode: 'password',
         unlockFileName: '',
         unlockError: '',
         unlocking: false,
@@ -4483,8 +4695,14 @@ Minimum version required to store current data is: `+i+`.
         return out;
       }
 
-      async function refreshConversationRelayStatus(convId) {
+      async function refreshConversationRelayStatus(convId, forceRefresh) {
         if (!db || !convId || state.activeConvId !== convId || state.msgDetailsRefreshing) return;
+        // Skip extra Firestore read when the real-time listener is already keeping delivery state up to date.
+        if (!forceRefresh && unsubMessages && relayStatusLoadedConvId === convId) {
+          state.msgDetailsError = '';
+          render();
+          return;
+        }
         state.msgDetailsRefreshing = true;
         state.msgDetailsError = '';
         render();
@@ -4493,7 +4711,7 @@ Minimum version required to store current data is: `+i+`.
             collection(db, 'conversations', convId, 'messages'),
             where('conversationId', '==', convId),
             orderBy('createdAt', 'desc'),
-            limit(300),
+            limit(100),
           );
           let snap;
           try {
@@ -4596,7 +4814,7 @@ Minimum version required to store current data is: `+i+`.
         try {
           await wipeLocalVault();
           decryptedMsgCache.clear();
-          lastPreviewStamp.clear();
+          clearPreviewStampsStorage();
           seenLastMsgIds.clear();
           state.messages = [];
           state.previews = {};
@@ -4759,13 +4977,15 @@ Minimum version required to store current data is: `+i+`.
         state.pinUnlocking = false;
         state.pinUnlockAttempts = 0;
         if (!parkedUser) return;
-        const lockReason = reason || 'Unlock with your private key or Google account to continue.';
+        const lockReason = reason || 'Unlock with your password, private key, or Google account to continue.';
         saveLockMarker(parkedUser, parkedClientId, lockReason);
         state.locked = true;
         state.lockedUser = parkedUser;
         state.lockReason = lockReason;
         state.unlockKey = '';
-        state.unlockMode = 'file';
+        state.unlockPassword = '';
+        state.unlockPasswordVisible = false;
+        state.unlockMode = 'password';
         state.unlockFileName = '';
         state.unlockError = '';
         state.unlocking = false;
@@ -4820,7 +5040,9 @@ Minimum version required to store current data is: `+i+`.
           state.lockedUser = lockedUser;
           state.lockReason = lockReason;
           state.unlockKey = '';
-          state.unlockMode = 'file';
+          state.unlockPassword = '';
+          state.unlockPasswordVisible = false;
+          state.unlockMode = 'password';
           state.unlockFileName = '';
           state.unlockError = '';
           state.unlocking = false;
@@ -4889,6 +5111,8 @@ Minimum version required to store current data is: `+i+`.
         lastPingFailedAt = 0;
 
         heartbeatTimer = setInterval(() => {
+          // Pause periodic server writes while tab is hidden; visibilitychange sends an immediate ping on return.
+          if (document.visibilityState === 'hidden') return;
           if (myEpoch === sessionEpoch && state.user && !state.locked && state.user.username === u && activeClientId === clientId) {
             sendSessionPing(u, clientId, myEpoch);
           }
@@ -4897,10 +5121,10 @@ Minimum version required to store current data is: `+i+`.
         inactiveCheckTimer = setInterval(() => {
           if (myEpoch !== sessionEpoch || !state.user || state.locked || state.user.username !== u || activeClientId !== clientId) return;
           if (lastPingFailedAt > 0 && Date.now() - lastPingFailedAt >= SESSION_PING_RETRY_LOCK_MS) {
-            lockInactiveSession('Session inactive — server ping failed for 5 seconds.');
+            lockInactiveSession(`Session inactive — server ping failed for ${Math.round(SESSION_PING_RETRY_LOCK_MS / 1000)} seconds.`);
             return;
           }
-          if (lastPingSuccessAt > 0 && Date.now() - lastPingSuccessAt >= SESSION_INACTIVE_MS) {
+          if (document.visibilityState !== 'hidden' && lastPingSuccessAt > 0 && Date.now() - lastPingSuccessAt >= SESSION_INACTIVE_MS) {
             lockInactiveSession('Session inactive — no server ping received.');
           }
         }, SESSION_CHECK_MS);
@@ -5041,7 +5265,8 @@ Minimum version required to store current data is: `+i+`.
         return `${myFp}|${msg.conversationId}|${msg.clientMsgId || msg.id}|${msg.senderUsername}|${msg.recipientUsername}|${msg.iv}|${msg.ciphertext}|${peerEncPublicKey.x}|${peerEncPublicKey.y}`;
       }
 
-      async function decryptOne(msg, convOrPeer) {
+      async function decryptOne(msg, convOrPeer, retriedFresh) {
+        let peerUsernameForRefresh = '';
         try {
           const isConvObj = convOrPeer && (convOrPeer.type === 'group' || convOrPeer.peer);
           let peerEncPublicKey = null;
@@ -5051,6 +5276,7 @@ Minimum version required to store current data is: `+i+`.
               if (msg.recipientUsername === me) {
                 peerEncPublicKey = state.keyBundle.encPublicKey;
               } else {
+                peerUsernameForRefresh = msg.recipientUsername || '';
                 let rec = convOrPeer.peersMap && convOrPeer.peersMap[msg.recipientUsername];
                 if (!rec && msg.recipientUsername) {
                   rec = await getPeerPublicUser(msg.recipientUsername).catch(() => null);
@@ -5059,6 +5285,7 @@ Minimum version required to store current data is: `+i+`.
                 peerEncPublicKey = rec ? rec.encPublicKey : null;
               }
             } else {
+              peerUsernameForRefresh = msg.senderUsername || '';
               let sender = convOrPeer.peersMap && convOrPeer.peersMap[msg.senderUsername];
               if (!sender && msg.senderUsername) {
                 sender = await getPeerPublicUser(msg.senderUsername).catch(() => null);
@@ -5068,6 +5295,7 @@ Minimum version required to store current data is: `+i+`.
             }
           } else {
             const peer = isConvObj ? convOrPeer.peer : convOrPeer;
+            peerUsernameForRefresh = peer && peer.username ? peer.username : '';
             peerEncPublicKey = peer ? peer.encPublicKey : null;
           }
           if (!peerEncPublicKey) throw new Error('Sender public key missing.');
@@ -5101,6 +5329,25 @@ Minimum version required to store current data is: `+i+`.
           setDecryptedCacheEntry(dKey, { plaintext, systemEvent, replyTo });
           return { ...msg, plaintext, systemEvent, replyTo, decryptionError: null };
         } catch {
+          // If a cached peer public key went stale after rotation, force-refresh once (rate-limited per user).
+          const refreshTarget = normalizeUsername(peerUsernameForRefresh);
+          const me = state.user ? normalizeUsername(state.user.username) : '';
+          if (!retriedFresh && refreshTarget && refreshTarget !== me) {
+            const lastAttempt = peerForceRefreshCooldown.get(refreshTarget) || 0;
+            if (Date.now() - lastAttempt > 60 * 1000) {
+              peerForceRefreshCooldown.set(refreshTarget, Date.now());
+              const freshPeer = await getPeerPublicUser(refreshTarget, true).catch(() => null);
+              if (freshPeer && convOrPeer && convOrPeer.peersMap) {
+                convOrPeer.peersMap[refreshTarget] = freshPeer;
+              }
+              if (freshPeer && convOrPeer && convOrPeer.peer && normalizeUsername(convOrPeer.peer.username) === refreshTarget) {
+                convOrPeer.peer = freshPeer;
+              }
+              if (freshPeer) {
+                return decryptOne(msg, convOrPeer, true);
+              }
+            }
+          }
           return {
             ...msg,
             plaintext: '',
@@ -5219,7 +5466,9 @@ Minimum version required to store current data is: `+i+`.
         }
         if (!db || !state.user) return;
         const me = state.user.username;
+        loadPreviewStampsForUser(me);
         hasLoadedConversationsOnce = false;
+        const convMetaCache = new Map();
         const qRef = query(
           collection(db, 'conversations'),
           where('participants', 'array-contains', me),
@@ -5247,6 +5496,18 @@ Minimum version required to store current data is: `+i+`.
                       : data.lastMessageAt
                         ? tsToIso(data.lastMessageAt)
                         : 'pending';
+                  const pendingBlock = pendingDirectBlockOps.get(docSnap.id);
+                  const blockedSig = pendingBlock && Date.now() < pendingBlock.expiresAt
+                    ? pendingBlock.blockedBy.join(',')
+                    : Array.isArray(data.blockedBy)
+                      ? data.blockedBy.map(normalizeUsername).filter(Boolean).sort().join(',')
+                      : '';
+                  const adminsSig = Array.isArray(data.admins) ? data.admins.map(normalizeUsername).sort().join(',') : '';
+                  const metaSig = `${data.type || 'direct'}|${data.name || ''}|${participants.slice().sort().join(',')}|${adminsSig}|${blockedSig}|${rawStamp}`;
+                  const cachedMeta = convMetaCache.get(docSnap.id);
+                  if (cachedMeta && cachedMeta.sig === metaSig) {
+                    return cachedMeta.conv;
+                  }
 
                   if (data.type === 'group') {
                     const resolved = await Promise.all(
@@ -5269,7 +5530,7 @@ Minimum version required to store current data is: `+i+`.
                         : data.createdBy
                           ? [normalizeUsername(data.createdBy)]
                           : [];
-                    return {
+                    const groupConv = {
                       id: docSnap.id,
                       type: 'group',
                       name: gName,
@@ -5283,20 +5544,21 @@ Minimum version required to store current data is: `+i+`.
                       lastMessageAt: tsToIso(data.lastMessageAt),
                       stampKey: rawStamp,
                     };
+                    convMetaCache.set(docSnap.id, { sig: metaSig, conv: groupConv });
+                    return groupConv;
                   }
                   const peerName = participants[0] === me ? participants[1] : participants[0];
                   if (!peerName) return null;
                   const peer = await getPeerPublicUser(peerName).catch(() => null);
                   if (!peer) return null;
                   const peersMap = { [me]: state.user, [peer.username]: peer };
-                  const pendingBlock = pendingDirectBlockOps.get(docSnap.id);
                   const liveBlockedBy =
                     pendingBlock && Date.now() < pendingBlock.expiresAt
                       ? pendingBlock.blockedBy
                       : Array.isArray(data.blockedBy)
                         ? data.blockedBy.map(normalizeUsername).filter(Boolean)
                         : [];
-                  return {
+                  const directConv = {
                     id: docSnap.id,
                     type: 'direct',
                     name: formatHandle(peer.username),
@@ -5309,6 +5571,8 @@ Minimum version required to store current data is: `+i+`.
                     lastMessageAt: tsToIso(data.lastMessageAt),
                     stampKey: rawStamp,
                   };
+                  convMetaCache.set(docSnap.id, { sig: metaSig, conv: directConv });
+                  return directConv;
                 }),
               )
             ).filter(Boolean);
@@ -5425,15 +5689,21 @@ Minimum version required to store current data is: `+i+`.
                 .catch(() => {});
             }
 
-            // Check each updated inactive conversation in parallel; active chat already has a live onSnapshot listener.
+            // Check each updated inactive conversation in parallel; persist stamp ONLY after sync completes.
+            let liveStampsChanged = false;
             for (const conv of list) {
               const isGroup = conv.type === 'group';
               const isActiveLive = conv.id === state.activeConvId && Boolean(unsubMessages);
-              const shouldCheck =
-                !isActiveLive &&
-                (isFirstLoad || conv.stampKey === 'pending' || lastPreviewStamp.get(conv.id) !== conv.stampKey);
-              if (conv.stampKey !== 'pending') lastPreviewStamp.set(conv.id, conv.stampKey);
-              if (!shouldCheck) continue;
+              const knownStamp = lastPreviewStamp.get(conv.id);
+              const hasStampChanged = conv.stampKey === 'pending' || knownStamp !== conv.stampKey;
+              if (isActiveLive) {
+                if (conv.stampKey !== 'pending' && knownStamp !== conv.stampKey) {
+                  lastPreviewStamp.set(conv.id, conv.stampKey);
+                  liveStampsChanged = true;
+                }
+                continue;
+              }
+              if (!hasStampChanged) continue;
 
               const mq = query(
                 collection(db, 'conversations', conv.id, 'messages'),
@@ -5466,6 +5736,10 @@ Minimum version required to store current data is: `+i+`.
                       deleteDeliveredRelaySafe(conv.id, relayDeleteIds[i]);
                       if (results[i].inserted) insertedRecords.push(results[i].record);
                     }
+                  }
+                  if (conv.stampKey !== 'pending' && ms.size < 100) {
+                    lastPreviewStamp.set(conv.id, conv.stampKey);
+                    schedulePersistPreviewStamps();
                   }
                   if (insertedRecords.length > 0) {
                     const decInserted = await Promise.all(insertedRecords.map((rec) => decryptOne(rec, conv)));
@@ -5505,6 +5779,7 @@ Minimum version required to store current data is: `+i+`.
                   console.error('Inbox sync failed:', err);
                 });
             }
+            if (liveStampsChanged) schedulePersistPreviewStamps();
           },
           (error) => {
             state.loadingConversations = false;
@@ -5569,7 +5844,7 @@ Minimum version required to store current data is: `+i+`.
           collection(db, 'conversations', convId, 'messages'),
           where('conversationId', '==', convId),
           orderBy('createdAt', 'desc'),
-          limit(300),
+          limit(100),
         );
         unsubMessages = onSnapshot(
           qRef,
@@ -5778,6 +6053,8 @@ Minimum version required to store current data is: `+i+`.
         state.lockedUser = null;
         state.lockReason = '';
         state.unlockKey = '';
+        state.unlockPassword = '';
+        state.unlockPasswordVisible = false;
         state.unlockFileName = '';
         state.unlockError = '';
         state.unlocking = false;
@@ -5861,17 +6138,22 @@ Minimum version required to store current data is: `+i+`.
         state.inspectCiphertext = false;
         state.mode = 'signin';
         state.signinKey = '';
+        state.signinPassword = '';
+        state.signinPasswordVisible = false;
+        state.regPassword = '';
+        state.regPasswordConfirm = '';
+        state.regPasswordVisible = false;
+        state.regPwConfirmedSaved = false;
         state.uploadedFileName = '';
         state.signinNotice =
           typeof noticeMessage === 'string' && noticeMessage
             ? `${noticeMessage} All cookies and locally stored messages were cleared.`
             : 'Signed out. All cookies and locally stored messages were cleared. You can sign in again immediately.';
         state.signinError = '';
-        lastPreviewStamp.clear();
+        clearPreviewStampsStorage();
         seenLastMsgIds.clear();
         deletingMsgIds.clear();
-        peerCache.clear();
-        peerInFlight.clear();
+        clearPeerCacheStorage();
         clearCryptoCaches();
         hasLoadedConversationsOnce = false;
         syncDocumentTitle();
@@ -5952,6 +6234,58 @@ Minimum version required to store current data is: `+i+`.
         }, 260);
       }
 
+      function isRegPasswordReady() {
+        const check = validateAccountPassword(state.regPassword);
+        return check.ok && state.regPassword === state.regPasswordConfirm && state.regPwConfirmedSaved;
+      }
+
+      function updateRegPasswordStatusOnly() {
+        const pwHelper = document.getElementById('reg-pw-helper');
+        const pwConfirmHelper = document.getElementById('reg-pw-confirm-helper');
+        const pwCounter = document.getElementById('reg-pw-counter');
+        const len = String(state.regPassword || '').length;
+        const check = validateAccountPassword(state.regPassword);
+        if (pwCounter) {
+          pwCounter.textContent = `${len} / ${PASSWORD_MAX_LENGTH} chars`;
+          pwCounter.style.color = len === 0 ? '' : check.ok ? '#4ade80' : '#f87171';
+        }
+        if (pwHelper) {
+          pwHelper.className = 'helper';
+          if (len === 0) {
+            pwHelper.textContent = `More than 6 and fewer than 200 characters (${PASSWORD_MIN_LENGTH}–${PASSWORD_MAX_LENGTH})`;
+          } else if (check.ok) {
+            pwHelper.className = 'helper helper-ok';
+            pwHelper.textContent = 'Password length looks good.';
+          } else {
+            pwHelper.className = 'helper helper-err';
+            pwHelper.textContent = check.error;
+          }
+        }
+        if (pwConfirmHelper) {
+          pwConfirmHelper.className = 'helper';
+          if (!state.regPasswordConfirm) {
+            pwConfirmHelper.textContent = 'Re-enter the same password to confirm.';
+          } else if (state.regPasswordConfirm === state.regPassword) {
+            pwConfirmHelper.className = 'helper helper-ok';
+            pwConfirmHelper.textContent = 'Passwords match.';
+          } else {
+            pwConfirmHelper.className = 'helper helper-err';
+            pwConfirmHelper.textContent = 'Passwords do not match.';
+          }
+        }
+      }
+
+      function syncSigninSubmitButtonState() {
+        const btn = document.getElementById('signin-submit-btn');
+        if (!btn) return;
+        const hasUser = Boolean(state.signinUsername.trim());
+        const hasCred =
+          state.keyInputMode === 'password'
+            ? String(state.signinPassword || '').length > 0
+            : normalizeKey(state.signinKey).length > 0;
+        btn.disabled = state.signingIn || state.googleSigningIn || !hasUser || !hasCred;
+      }
+
       function renderAuthStatusOnly() {
         const helper = document.getElementById('reg-username-helper');
         const suffix = document.getElementById('reg-username-suffix');
@@ -5962,7 +6296,16 @@ Minimum version required to store current data is: `+i+`.
           state.regNameStatus &&
           state.regNameStatus.checkedFor === u &&
           state.regNameStatus.available;
-        if (genBtn) genBtn.disabled = !ready || state.generating;
+        if (genBtn) {
+          genBtn.disabled =
+            !ready ||
+            state.generating ||
+            state.registering ||
+            (state.regAuthMethod === 'password' && !isRegPasswordReady());
+        }
+        if (state.regAuthMethod === 'password') {
+          updateRegPasswordStatusOnly();
+        }
         if (suffix) {
           suffix.textContent = '';
           if (state.regChecking) suffix.appendChild(iconEl('spinner', '#9eb0ab'));
@@ -6021,7 +6364,7 @@ Minimum version required to store current data is: `+i+`.
               renderSearchResultsOnly();
             }
           }
-        }, 180);
+        }, 260);
       }
 
       function renderSearchResultsOnly() {
@@ -6795,7 +7138,7 @@ Minimum version required to store current data is: `+i+`.
               renderGroupSettingsSearchResults();
             }
           }
-        }, 180);
+        }, 260);
       }
 
       function renderGroupSettingsSearchResults(targetBox) {
@@ -6929,10 +7272,10 @@ Minimum version required to store current data is: `+i+`.
               h('div', { className: 'brand-icon brand-icon-dark' }, iconEl('lock')),
               h('span', { className: 'brand-wordmark', text: 'secfactor-chat' }),
             ),
-            h('h1', { className: 'aside-headline', text: 'Private conversations only your key can unlock.' }),
+            h('h1', { className: 'aside-headline', text: 'Private conversations only your secret can unlock.' }),
             h('p', {
               className: 'aside-copy',
-              text: 'Every account is secured by a 10,000-character private key generated on your device. Firebase Firestore stores only your public keys and encrypted ciphertext.',
+              text: 'Every account is secured by either a 7–199 character password or a 10,000-character private key processed on your device. Firebase Firestore stores only your public keys and encrypted ciphertext.',
             }),
             h(
               'div',
@@ -6944,9 +7287,9 @@ Minimum version required to store current data is: `+i+`.
                 h(
                   'div',
                   null,
-                  h('h2', { text: 'Local key generation' }),
+                  h('h2', { text: 'Local key derivation' }),
                   h('p', {
-                    text: 'Your 10,000-character key derives separate P-256 signing and encryption keys entirely in your browser.',
+                    text: 'Your password or 10,000-character key derives separate P-256 signing and encryption keys entirely in your browser.',
                   }),
                 ),
               ),
@@ -7116,11 +7459,14 @@ Minimum version required to store current data is: `+i+`.
         } else if (state.mode === 'register') {
           if (state.regStep === 'username') {
             const u = normalizeUsername(state.regUsername);
+            const isPwMethod = state.regAuthMethod === 'password';
+            const pwCheck = validateAccountPassword(state.regPassword);
             const isReady =
               !state.regChecking &&
               state.regNameStatus &&
               state.regNameStatus.checkedFor === u &&
               state.regNameStatus.available;
+            const canSubmitReg = isReady && !state.generating && !state.registering && (!isPwMethod || isRegPasswordReady());
 
             card.appendChild(
               h(
@@ -7136,6 +7482,56 @@ Minimum version required to store current data is: `+i+`.
                       state.regNameStatus.checkedFor !== uname ||
                       !state.regNameStatus.available
                     ) {
+                      return;
+                    }
+                    if (state.regAuthMethod === 'password') {
+                      const check = validateAccountPassword(state.regPassword);
+                      if (!check.ok) {
+                        state.regError = check.error;
+                        render();
+                        return;
+                      }
+                      if (state.regPassword !== state.regPasswordConfirm) {
+                        state.regError = 'Passwords do not match.';
+                        render();
+                        return;
+                      }
+                      if (!state.regPwConfirmedSaved) {
+                        state.regError = 'Please confirm that you understand your password cannot be recovered.';
+                        render();
+                        return;
+                      }
+                      state.registering = true;
+                      state.regError = '';
+                      render();
+                      try {
+                        await awaitPendingSignOut();
+                        const bundle = await derivePasswordKeyBundle(uname, state.regPassword);
+                        await fb.registerPublicUser(bundle);
+                        state.regPassword = '';
+                        state.regPasswordConfirm = '';
+                        state.regPasswordVisible = false;
+                        state.regPwConfirmedSaved = false;
+                        state.regUsername = '';
+                        state.regNameStatus = null;
+                        state.regStep = 'username';
+                        state.signinUsername = uname;
+                        state.signinPassword = '';
+                        state.signinKey = '';
+                        state.uploadedFileName = '';
+                        state.keyInputMode = 'password';
+                        state.signinError = '';
+                        state.signinNotice = `Account @${uname} created. Sign in below with your password.`;
+                        state.mode = 'signin';
+                      } catch (err) {
+                        state.regError =
+                          err && err.message && err.message.includes('already taken')
+                            ? 'This username is already taken.'
+                            : (err && err.message) || 'Registration failed. Please verify your Firebase connection and try again.';
+                      } finally {
+                        state.registering = false;
+                        render();
+                      }
                       return;
                     }
                     state.generating = true;
@@ -7161,11 +7557,52 @@ Minimum version required to store current data is: `+i+`.
                 h('h2', { className: 'card-title', text: 'Claim a unique username' }),
                 h('p', {
                   className: 'card-desc',
-                  text: 'No email or password required. Pick a unique handle checked live in Firebase and generate your 10,000-character private key.',
+                  text: isPwMethod
+                    ? 'Pick a unique handle and set a password (7–199 characters). Your password stays on your device and derives your encryption keys locally.'
+                    : 'No email or password required. Pick a unique handle checked live in Firebase and generate your 10,000-character private key.',
                 }),
                 h(
                   'div',
-                  { className: 'field' },
+                  { className: 'field-compact' },
+                  h(
+                    'div',
+                    { className: 'field-head' },
+                    h('label', { className: 'label', text: 'Account protection' }),
+                    h(
+                      'div',
+                      { className: 'mini-tabs', role: 'tablist', 'aria-label': 'Account protection method' },
+                      h('button', {
+                        type: 'button',
+                        className: `mini-tab ${isPwMethod ? 'active' : ''}`,
+                        text: 'Password',
+                        onClick: () => {
+                          if (state.regAuthMethod === 'password') return;
+                          state.regAuthMethod = 'password';
+                          state.regError = '';
+                          render();
+                        },
+                      }),
+                      h('button', {
+                        type: 'button',
+                        className: `mini-tab ${!isPwMethod ? 'active' : ''}`,
+                        text: '10k key',
+                        onClick: () => {
+                          if (state.regAuthMethod === 'key') return;
+                          state.regAuthMethod = 'key';
+                          state.regPassword = '';
+                          state.regPasswordConfirm = '';
+                          state.regPasswordVisible = false;
+                          state.regPwConfirmedSaved = false;
+                          state.regError = '';
+                          render();
+                        },
+                      }),
+                    ),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'field-compact' },
                   h('label', { className: 'label', for: 'reg-username', text: 'Username' }),
                   h(
                     'div',
@@ -7186,6 +7623,97 @@ Minimum version required to store current data is: `+i+`.
                   ),
                   h('div', { id: 'reg-username-helper', className: 'helper' }),
                 ),
+                isPwMethod
+                  ? h(
+                      'div',
+                      null,
+                      h(
+                        'div',
+                        { className: 'field-compact' },
+                        h(
+                          'div',
+                          { className: 'field-head' },
+                          h('label', { className: 'label', for: 'reg-password', text: 'Password' }),
+                          h('span', {
+                            id: 'reg-pw-counter',
+                            className: 'tabular',
+                            style: `font-size:12px;color:${state.regPassword.length === 0 ? '#758a85' : pwCheck.ok ? '#4ade80' : '#f87171'};`,
+                            text: `${state.regPassword.length} / ${PASSWORD_MAX_LENGTH} chars`,
+                          }),
+                        ),
+                        h(
+                          'div',
+                          { className: 'input-wrap' },
+                          h('input', {
+                            id: 'reg-password',
+                            type: state.regPasswordVisible ? 'text' : 'password',
+                            className: 'input input-with-suffix',
+                            placeholder: 'Enter 7–199 characters',
+                            autocomplete: 'new-password',
+                            maxlength: String(PASSWORD_MAX_LENGTH),
+                            value: state.regPassword,
+                            onInput: (e) => {
+                              state.regPassword = e.target.value;
+                              state.regError = '';
+                              renderAuthStatusOnly();
+                            },
+                          }),
+                          h(
+                            'div',
+                            { className: 'input-suffix' },
+                            h(
+                              'button',
+                              {
+                                type: 'button',
+                                className: 'pw-toggle',
+                                'aria-label': state.regPasswordVisible ? 'Hide password' : 'Show password',
+                                onClick: () => { state.regPasswordVisible = !state.regPasswordVisible; render(); },
+                              },
+                              iconEl(state.regPasswordVisible ? 'eyeOff' : 'eye'),
+                            ),
+                          ),
+                        ),
+                        h('div', { id: 'reg-pw-helper', className: 'helper' }),
+                      ),
+                      h(
+                        'div',
+                        { className: 'field-compact' },
+                        h('label', { className: 'label', for: 'reg-password-confirm', text: 'Confirm password' }),
+                        h(
+                          'div',
+                          { className: 'input-wrap' },
+                          h('input', {
+                            id: 'reg-password-confirm',
+                            type: state.regPasswordVisible ? 'text' : 'password',
+                            className: 'input',
+                            placeholder: 'Re-enter password',
+                            autocomplete: 'new-password',
+                            maxlength: String(PASSWORD_MAX_LENGTH),
+                            value: state.regPasswordConfirm,
+                            onInput: (e) => {
+                              state.regPasswordConfirm = e.target.value;
+                              state.regError = '';
+                              renderAuthStatusOnly();
+                            },
+                          }),
+                        ),
+                        h('div', { id: 'reg-pw-confirm-helper', className: 'helper' }),
+                      ),
+                      h(
+                        'label',
+                        { className: 'checkbox-row', style: 'margin-top:14px;' },
+                        h('input', {
+                          type: 'checkbox',
+                          checked: state.regPwConfirmedSaved,
+                          onChange: (e) => {
+                            state.regPwConfirmedSaved = e.target.checked;
+                            renderAuthStatusOnly();
+                          },
+                        }),
+                        h('span', { text: 'I understand my password is never stored on the server and cannot be recovered if forgotten.' }),
+                      ),
+                    )
+                  : null,
                 state.regError
                   ? h('div', { className: 'alert alert-err', role: 'alert' }, iconEl('alert'), h('span', { text: state.regError }))
                   : null,
@@ -7196,11 +7724,15 @@ Minimum version required to store current data is: `+i+`.
                     type: 'submit',
                     className: 'btn btn-primary btn-full',
                     style: 'margin-top:24px;',
-                    disabled: !isReady || state.generating,
+                    disabled: !canSubmitReg,
                   },
-                  state.generating ? iconEl('spinner') : null,
-                  h('span', { text: state.generating ? 'Generating 10,000-character key...' : 'Generate private key' }),
-                  state.generating ? null : iconEl('arrow'),
+                  state.generating || state.registering ? iconEl('spinner') : null,
+                  h('span', {
+                    text: isPwMethod
+                      ? state.registering ? 'Deriving keys & creating account...' : 'Create account'
+                      : state.generating ? 'Generating 10,000-character key...' : 'Generate private key',
+                  }),
+                  state.generating || state.registering ? null : iconEl('arrow'),
                 ),
                 h('div', { className: 'auth-divider' }, h('span', { text: 'or' })),
                 h(
@@ -7208,7 +7740,7 @@ Minimum version required to store current data is: `+i+`.
                   {
                     type: 'button',
                     className: 'btn-google',
-                    disabled: state.googleSigningIn || state.generating,
+                    disabled: state.googleSigningIn || state.generating || state.registering,
                     onClick: async () => {
                       if (state.googleSigningIn) return;
                       state.regError = '';
@@ -7263,7 +7795,7 @@ Minimum version required to store current data is: `+i+`.
                 ),
                 h('p', {
                   className: 'google-auth-note',
-                  text: 'Google accounts use your email as your username and are labeled "Google account" throughout secfactor-chat. Because they do not use a 10,000-character private key, any chat including a Google account appears in pink (lower security). Normal-only chats appear in green.',
+                  text: 'Google accounts use your email as your username and are labeled "Google account" throughout secfactor-chat. Because they do not use a password or 10,000-character private key, any chat including a Google account appears in pink (lower security). Normal-only chats appear in green.',
                 }),
               ),
             );
@@ -7502,8 +8034,52 @@ Minimum version required to store current data is: `+i+`.
             }),
           );
 
-          const keyControl =
-            state.keyInputMode === 'file'
+          const isPwSignin = state.keyInputMode === 'password';
+          const keyControl = isPwSignin
+            ? h(
+                'div',
+                null,
+                h(
+                  'div',
+                  { className: 'input-wrap' },
+                  h('input', {
+                    id: 'signin-password-input',
+                    type: state.signinPasswordVisible ? 'text' : 'password',
+                    className: 'input input-with-suffix',
+                    placeholder: 'Enter your password (7–199 characters)',
+                    autocomplete: 'current-password',
+                    maxlength: String(PASSWORD_MAX_LENGTH),
+                    value: state.signinPassword,
+                    onInput: (e) => {
+                      state.signinPassword = e.target.value;
+                      const counter = document.getElementById('signin-pw-counter');
+                      if (counter) counter.textContent = `${state.signinPassword.length} / ${PASSWORD_MAX_LENGTH} chars`;
+                      syncSigninSubmitButtonState();
+                    },
+                  }),
+                  h(
+                    'div',
+                    { className: 'input-suffix' },
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'pw-toggle',
+                        'aria-label': state.signinPasswordVisible ? 'Hide password' : 'Show password',
+                        onClick: () => { state.signinPasswordVisible = !state.signinPasswordVisible; render(); },
+                      },
+                      iconEl(state.signinPasswordVisible ? 'eyeOff' : 'eye'),
+                    ),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'tabular', style: 'margin-top:6px;display:flex;justify-content:space-between;font-size:12px;color:#758a85;' },
+                  h('span', { text: 'Never sent to Firebase' }),
+                  h('span', { id: 'signin-pw-counter', text: `${state.signinPassword.length} / ${PASSWORD_MAX_LENGTH} chars` }),
+                ),
+              )
+            : state.keyInputMode === 'file'
               ? dropzone
               : h(
                   'div',
@@ -7526,8 +8102,7 @@ Minimum version required to store current data is: `+i+`.
                         counter.style.color = len === PRIVATE_KEY_LENGTH ? '#4ade80' : '';
                         counter.style.fontWeight = len === PRIVATE_KEY_LENGTH ? '600' : '';
                       }
-                      const btn = document.getElementById('signin-submit-btn');
-                      if (btn) btn.disabled = state.signingIn || !state.signinUsername.trim() || len === 0;
+                      syncSigninSubmitButtonState();
                     },
                   }),
                   h(
@@ -7552,6 +8127,8 @@ Minimum version required to store current data is: `+i+`.
                   state.signinError = '';
                   state.signinNotice = '';
                   const u = normalizeUsername(state.signinUsername);
+                  const pwMode = state.keyInputMode === 'password';
+                  const rawPw = String(state.signinPassword || '');
                   const clean = normalizeKey(state.signinKey);
                   if (!USERNAME_REGEX.test(u)) {
                     state.signinError = u.includes('@')
@@ -7560,7 +8137,14 @@ Minimum version required to store current data is: `+i+`.
                     render();
                     return;
                   }
-                  if (clean.length !== PRIVATE_KEY_LENGTH) {
+                  if (pwMode) {
+                    const check = validateAccountPassword(rawPw);
+                    if (!check.ok) {
+                      state.signinError = check.error;
+                      render();
+                      return;
+                    }
+                  } else if (clean.length !== PRIVATE_KEY_LENGTH) {
                     state.signinError = `Private key must be exactly ${PRIVATE_KEY_LENGTH.toLocaleString()} characters (currently ${clean.length.toLocaleString()}).`;
                     render();
                     return;
@@ -7578,12 +8162,16 @@ Minimum version required to store current data is: `+i+`.
                       state.signinError = 'This is a Google account. Use the "Continue with Google" button below.';
                       return;
                     }
-                    const bundle = await deriveKeyBundle(u, clean);
+                    const bundle = pwMode
+                      ? await derivePasswordKeyBundle(u, rawPw)
+                      : await deriveKeyBundle(u, clean);
                     const challengeMsg = `keylock-signin-v2:${createClientMsgId()}:${u}:${Date.now()}`;
                     const sig = await signText(bundle.authPrivateKey, challengeMsg);
                     const validSig = await verifyWithPublicJwk(storedUser.authPublicKey, challengeMsg, sig);
                     if (!validSig || bundle.keyFingerprint !== storedUser.keyFingerprint) {
-                      state.signinError = 'Private key validation failed. Make sure the username and key file match.';
+                      state.signinError = pwMode
+                        ? 'Password validation failed. Check your username and password (or switch to File / Paste for a 10,000-character key).'
+                        : 'Private key validation failed. Make sure the username and key file match.';
                       return;
                     }
                     const tfaRecord = await fb.getTwoFactor(u);
@@ -7596,6 +8184,8 @@ Minimum version required to store current data is: `+i+`.
                       state.twoFactorCode = '';
                       state.twoFactorError = '';
                       state.signinKey = '';
+                      state.signinPassword = '';
+                      state.signinPasswordVisible = false;
                       state.uploadedFileName = '';
                       state.signingIn = false;
                       render();
@@ -7611,6 +8201,8 @@ Minimum version required to store current data is: `+i+`.
                     state.lockedUser = null;
                     state.lockReason = '';
                     state.signinKey = '';
+                    state.signinPassword = '';
+                    state.signinPasswordVisible = false;
                     state.uploadedFileName = '';
                     state.user = storedUser;
                     state.keyBundle = bundle;
@@ -7622,7 +8214,9 @@ Minimum version required to store current data is: `+i+`.
                     if (err && err.code === 'SESSION_ACTIVE') {
                       state.signinError = err.message;
                     } else {
-                      state.signinError = 'Sign-in failed. Please check your username, key file, and Firebase connection.';
+                      state.signinError = pwMode
+                        ? 'Sign-in failed. Please check your username, password, and Firebase connection.'
+                        : 'Sign-in failed. Please check your username, key file, and Firebase connection.';
                     }
                   } finally {
                     state.signingIn = false;
@@ -7630,8 +8224,11 @@ Minimum version required to store current data is: `+i+`.
                   }
                 },
               },
-              h('h2', { className: 'card-title', text: 'Sign in with your key' }),
-              h('p', { className: 'card-desc', text: 'Your key stays on this device and is verified against your public key stored in Firebase.' }),
+              h('h2', { className: 'card-title', text: 'Sign in' }),
+              h('p', {
+                className: 'card-desc',
+                text: 'Your password or private key stays on this device and is verified against your public key stored in Firebase.',
+              }),
               state.signinNotice
                 ? h('div', { className: 'alert alert-ok' }, iconEl('checkCircle'), h('span', { text: state.signinNotice }))
                 : null,
@@ -7654,8 +8251,7 @@ Minimum version required to store current data is: `+i+`.
                     value: state.signinUsername,
                     onInput: (e) => {
                       state.signinUsername = e.target.value;
-                      const btn = document.getElementById('signin-submit-btn');
-                      if (btn) btn.disabled = state.signingIn || !state.signinUsername.trim() || normalizeKey(state.signinKey).length === 0;
+                      syncSigninSubmitButtonState();
                     },
                   }),
                 ),
@@ -7666,21 +8262,27 @@ Minimum version required to store current data is: `+i+`.
                 h(
                   'div',
                   { className: 'field-head' },
-                  h('label', { className: 'label', text: 'Private key' }),
+                  h('label', { className: 'label', text: isPwSignin ? 'Password' : 'Private key' }),
                   h(
                     'div',
                     { className: 'mini-tabs' },
                     h('button', {
                       type: 'button',
+                      className: `mini-tab ${state.keyInputMode === 'password' ? 'active' : ''}`,
+                      text: 'Password',
+                      onClick: () => { state.keyInputMode = 'password'; state.signinError = ''; render(); },
+                    }),
+                    h('button', {
+                      type: 'button',
                       className: `mini-tab ${state.keyInputMode === 'file' ? 'active' : ''}`,
-                      text: 'Upload file',
-                      onClick: () => { state.keyInputMode = 'file'; render(); },
+                      text: 'File',
+                      onClick: () => { state.keyInputMode = 'file'; state.signinError = ''; render(); },
                     }),
                     h('button', {
                       type: 'button',
                       className: `mini-tab ${state.keyInputMode === 'paste' ? 'active' : ''}`,
-                      text: 'Paste key',
-                      onClick: () => { state.keyInputMode = 'paste'; render(); },
+                      text: 'Paste',
+                      onClick: () => { state.keyInputMode = 'paste'; state.signinError = ''; render(); },
                     }),
                   ),
                 ),
@@ -7696,10 +8298,14 @@ Minimum version required to store current data is: `+i+`.
                   type: 'submit',
                   className: 'btn btn-primary btn-full',
                   style: 'margin-top:24px;',
-                  disabled: state.signingIn || state.googleSigningIn || !state.signinUsername.trim() || cleanedLen === 0,
+                  disabled:
+                    state.signingIn ||
+                    state.googleSigningIn ||
+                    !state.signinUsername.trim() ||
+                    (isPwSignin ? String(state.signinPassword || '').length === 0 : cleanedLen === 0),
                 },
                 iconEl(state.signingIn ? 'spinner' : 'lock'),
-                h('span', { text: state.signingIn ? 'Validating private key...' : 'Sign in' }),
+                h('span', { text: state.signingIn ? (isPwSignin ? 'Validating password...' : 'Validating private key...') : 'Sign in' }),
               ),
               h('div', { className: 'auth-divider' }, h('span', { text: 'or' })),
               h(
@@ -7764,7 +8370,7 @@ Minimum version required to store current data is: `+i+`.
               ),
               h('p', {
                 className: 'google-auth-note',
-                text: 'Google accounts use your email as your username and are labeled "Google account". Chats containing any Google account are shown in pink (lower security); chats with normal 10k-key users only are shown in green.',
+                text: 'Google accounts use your email as your username and are labeled "Google account". Chats containing any Google account are shown in pink (lower security); chats with password or 10k-key users only are shown in green.',
               }),
             ),
           );
@@ -9808,7 +10414,7 @@ Minimum version required to store current data is: `+i+`.
               const updatedUser = await fb.rotatePublicKey(state.settingsPendingBundle);
               const newBundle = state.settingsPendingBundle;
               clearCryptoCaches();
-              peerCache.set(updatedUser.username, { data: updatedUser, fetchedAt: Date.now() });
+              setPeerCacheEntry(updatedUser.username, updatedUser);
               state.user = updatedUser;
               state.keyBundle = newBundle;
               saveLockMarker(updatedUser, activeClientId, '');
@@ -10940,7 +11546,7 @@ Minimum version required to store current data is: `+i+`.
                             className: 'link-btn',
                             style: 'display:inline-flex;align-items:center;gap:4px;',
                             disabled: state.msgDetailsRefreshing,
-                            onClick: () => refreshConversationRelayStatus(activeConv.id),
+                            onClick: () => refreshConversationRelayStatus(activeConv.id, true),
                           },
                           iconEl(state.msgDetailsRefreshing ? 'spinner' : 'refresh'),
                           h('span', { text: state.msgDetailsRefreshing ? 'Checking...' : 'Refresh' }),
@@ -12194,8 +12800,17 @@ Minimum version required to store current data is: `+i+`.
           }
           if (state.unlocking || !lu) return;
           state.unlockError = '';
+          const pwUnlock = state.unlockMode === 'password';
+          const rawPw = String(state.unlockPassword || '');
           const clean = String(state.unlockKey || '').replace(/\s+/g, '');
-          if (clean.length !== PRIVATE_KEY_LENGTH) {
+          if (pwUnlock) {
+            const check = validateAccountPassword(rawPw);
+            if (!check.ok) {
+              state.unlockError = check.error;
+              render();
+              return;
+            }
+          } else if (clean.length !== PRIVATE_KEY_LENGTH) {
             state.unlockError = `Private key must be exactly ${PRIVATE_KEY_LENGTH.toLocaleString()} characters (currently ${clean.length.toLocaleString()}).`;
             render();
             return;
@@ -12203,12 +12818,16 @@ Minimum version required to store current data is: `+i+`.
           state.unlocking = true;
           render();
           try {
-            const bundle = await deriveKeyBundle(u, clean);
+            const bundle = pwUnlock
+              ? await derivePasswordKeyBundle(u, rawPw)
+              : await deriveKeyBundle(u, clean);
             const challengeMsg = `keylock-unlock-v2:${createClientMsgId()}:${u}:${Date.now()}`;
             const sig = await signText(bundle.authPrivateKey, challengeMsg);
             const validSig = await verifyWithPublicJwk(lu.authPublicKey, challengeMsg, sig);
             if (!validSig || bundle.keyFingerprint !== lu.keyFingerprint) {
-              state.unlockError = 'Private key validation failed for this account.';
+              state.unlockError = pwUnlock
+                ? 'Password validation failed for this account (or switch to File / Paste for a 10,000-character key).'
+                : 'Private key validation failed for this account.';
               return;
             }
             await awaitPendingSignOut();
@@ -12222,6 +12841,8 @@ Minimum version required to store current data is: `+i+`.
             state.lockedUser = null;
             state.lockReason = '';
             state.unlockKey = '';
+            state.unlockPassword = '';
+            state.unlockPasswordVisible = false;
             state.unlockFileName = '';
             state.user = lu;
             state.keyBundle = bundle;
@@ -12295,38 +12916,80 @@ Minimum version required to store current data is: `+i+`.
                   h(
                     'div',
                     { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;' },
-                    h('label', { className: 'label', style: 'margin:0;', text: 'Unlock with private key' }),
+                    h('label', {
+                      className: 'label',
+                      style: 'margin:0;',
+                      text: state.unlockMode === 'password' ? 'Unlock with password' : 'Unlock with private key',
+                    }),
                     h(
                       'div',
                       { className: 'mini-tabs' },
                       h('button', {
                         type: 'button',
+                        className: `mini-tab ${state.unlockMode === 'password' ? 'active' : ''}`,
+                        text: 'Password',
+                        onClick: () => { state.unlockMode = 'password'; state.unlockError = ''; render(); },
+                      }),
+                      h('button', {
+                        type: 'button',
                         className: `mini-tab ${state.unlockMode === 'file' ? 'active' : ''}`,
                         text: 'File',
-                        onClick: () => { state.unlockMode = 'file'; render(); },
+                        onClick: () => { state.unlockMode = 'file'; state.unlockError = ''; render(); },
                       }),
                       h('button', {
                         type: 'button',
                         className: `mini-tab ${state.unlockMode === 'paste' ? 'active' : ''}`,
                         text: 'Paste',
-                        onClick: () => { state.unlockMode = 'paste'; render(); },
+                        onClick: () => { state.unlockMode = 'paste'; state.unlockError = ''; render(); },
                       }),
                     ),
                   ),
-                  state.unlockMode === 'file'
-                    ? dropzone
-                    : h('textarea', {
-                        id: 'unlock-key-input',
-                        className: 'input mono',
-                        rows: '4',
-                        style: 'margin-top:8px;font-size:11px;',
-                        placeholder: 'Paste your 10,000-character private key...',
-                        value: state.unlockKey,
-                        onInput: (e) => {
-                          state.unlockKey = e.target.value;
-                          state.unlockError = '';
-                        },
-                      }),
+                  state.unlockMode === 'password'
+                    ? h(
+                        'div',
+                        { className: 'input-wrap' },
+                        h('input', {
+                          id: 'unlock-password-input',
+                          type: state.unlockPasswordVisible ? 'text' : 'password',
+                          className: 'input input-with-suffix',
+                          placeholder: 'Enter your password (7–199 characters)',
+                          autocomplete: 'current-password',
+                          maxlength: String(PASSWORD_MAX_LENGTH),
+                          value: state.unlockPassword,
+                          onInput: (e) => {
+                            state.unlockPassword = e.target.value;
+                            state.unlockError = '';
+                          },
+                        }),
+                        h(
+                          'div',
+                          { className: 'input-suffix' },
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'pw-toggle',
+                              'aria-label': state.unlockPasswordVisible ? 'Hide password' : 'Show password',
+                              onClick: () => { state.unlockPasswordVisible = !state.unlockPasswordVisible; render(); },
+                            },
+                            iconEl(state.unlockPasswordVisible ? 'eyeOff' : 'eye'),
+                          ),
+                        ),
+                      )
+                    : state.unlockMode === 'file'
+                      ? dropzone
+                      : h('textarea', {
+                          id: 'unlock-key-input',
+                          className: 'input mono',
+                          rows: '4',
+                          style: 'margin-top:8px;font-size:11px;',
+                          placeholder: 'Paste your 10,000-character private key...',
+                          value: state.unlockKey,
+                          onInput: (e) => {
+                            state.unlockKey = e.target.value;
+                            state.unlockError = '';
+                          },
+                        }),
                 ),
             state.unlockError
               ? h('p', { className: 'helper helper-err', role: 'alert', style: 'margin-top:10px;', text: state.unlockError })
@@ -12361,7 +13024,7 @@ Minimum version required to store current data is: `+i+`.
             h('p', {
               className: 'helper',
               style: 'margin-top:12px;text-align:center;',
-              text: 'If left inactive, another session can sign in 5 seconds after the last server ping.',
+              text: `If left inactive, another session can sign in ${Math.round(SESSION_LEASE_MS / 1000)} seconds after the last server ping.`,
             }),
           ),
         );
@@ -12888,7 +13551,9 @@ Minimum version required to store current data is: `+i+`.
           bootLock.reason ||
           'Page refreshed — session locked to protect your messages. Sign in again with your key to continue.';
         state.unlockKey = '';
-        state.unlockMode = 'file';
+        state.unlockPassword = '';
+        state.unlockPasswordVisible = false;
+        state.unlockMode = 'password';
         state.unlockFileName = '';
         state.unlockError = '';
         state.unlocking = false;
