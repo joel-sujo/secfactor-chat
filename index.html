@@ -2875,16 +2875,18 @@ Minimum version required to store current data is: `+i+`.
         return auth;
       }
 
-      const PEER_CACHE_TTL_MS = 15 * 60 * 1000;
+      const PEER_CACHE_TTL_MS = 60 * 60 * 1000;
       const PEER_CACHE_STORAGE_KEY = 'keylock-peer-cache-v1';
       const PEER_CACHE_MAX_ENTRIES = 120;
       const PREVIEW_STAMP_STORAGE_KEY = 'keylock-preview-stamps-v1';
-      const SEARCH_CACHE_TTL_MS = 30 * 1000;
+      const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
+      const TWO_FACTOR_CACHE_TTL_MS = 10 * 60 * 1000;
       const peerCache = new Map();
       const peerInFlight = new Map();
       const peerForceRefreshCooldown = new Map();
       const lastPreviewStamp = new Map();
       const searchResultCache = new Map();
+      const twoFactorCache = new Map();
       let previewStampOwner = '';
 
       function serializePeerForStorage(data) {
@@ -2949,6 +2951,7 @@ Minimum version required to store current data is: `+i+`.
         peerInFlight.clear();
         peerForceRefreshCooldown.clear();
         searchResultCache.clear();
+        twoFactorCache.clear();
         try { window.localStorage && window.localStorage.removeItem(PEER_CACHE_STORAGE_KEY); } catch { /* ignore */ }
       }
 
@@ -3380,12 +3383,13 @@ Minimum version required to store current data is: `+i+`.
           const path = 'users';
           try {
             const seen = new Map();
+            const prefixLimit = 8;
             const prefixQuery = query(
               collection(database, 'users'),
               where('username', '>=', qNorm),
               where('username', '<=', qNorm + '\uf8ff'),
               orderBy('username'),
-              limit(12),
+              limit(prefixLimit),
             );
             const snap = await getDocs(prefixQuery);
             for (const docSnap of snap.docs) {
@@ -3395,7 +3399,7 @@ Minimum version required to store current data is: `+i+`.
                 seen.set(data.username, data);
               }
             }
-            if (isValidActorUsername(qNorm) && qNorm !== me && !seen.has(qNorm)) {
+            if (isValidActorUsername(qNorm) && qNorm !== me && !seen.has(qNorm) && snap.size >= prefixLimit) {
               const exactCached = peerCache.get(qNorm);
               if (exactCached && Date.now() - exactCached.fetchedAt < PEER_CACHE_TTL_MS) {
                 seen.set(qNorm, exactCached.data);
@@ -3425,17 +3429,25 @@ Minimum version required to store current data is: `+i+`.
           const p = normalizeUsername(peerUsername);
           const convId = buildConversationId(me, p);
           const path = `conversations/${convId}`;
+          const existingLocal = Array.isArray(state.conversations)
+            ? state.conversations.find((c) => c.id === convId)
+            : null;
+          if (existingLocal && existingLocal.peer) {
+            return { id: convId, peer: existingLocal.peer };
+          }
           const convRef = doc(database, 'conversations', convId);
           try {
-            const snap = await getDoc(convRef);
-            if (!snap.exists()) {
-              const participants = [me, p].sort();
-              await setDoc(convRef, {
-                id: convId,
-                participants,
-                createdAt: serverTimestamp(),
-                lastMessageAt: serverTimestamp(),
-              });
+            if (!existingLocal) {
+              const snap = await getDoc(convRef);
+              if (!snap.exists()) {
+                const participants = [me, p].sort();
+                await setDoc(convRef, {
+                  id: convId,
+                  participants,
+                  createdAt: serverTimestamp(),
+                  lastMessageAt: serverTimestamp(),
+                });
+              }
             }
             const peer = await getPeerPublicUser(p);
             if (!peer) throw new Error('Peer public key not found.');
@@ -4217,6 +4229,11 @@ Minimum version required to store current data is: `+i+`.
             if (clientId) {
               await fb.releaseSessionLock(u, clientId);
             }
+            const cachedTfa = twoFactorCache.get(u);
+            if (!cachedTfa || cachedTfa.value) {
+              await deleteDoc(doc(database, 'two_factor', u)).catch(() => {});
+            }
+            twoFactorCache.delete(u);
             await deleteDoc(doc(database, 'users', u));
           } catch (err) {
             handleFirestoreError(err, OperationType.DELETE, path);
@@ -4233,14 +4250,23 @@ Minimum version required to store current data is: `+i+`.
           }
         },
 
-        async getTwoFactor(username) {
+        async getTwoFactor(username, forceFresh) {
           const u = normalizeUsername(username);
+          const cached = twoFactorCache.get(u);
+          if (!forceFresh && cached && Date.now() - cached.at < TWO_FACTOR_CACHE_TTL_MS) {
+            return cached.value;
+          }
           const database = await ensureDb();
           const path = `two_factor/${u}`;
           try {
             const snap = await getDoc(doc(database, 'two_factor', u));
-            if (!snap.exists()) return null;
-            return snap.data();
+            const val = snap.exists() ? snap.data() : null;
+            twoFactorCache.set(u, {
+              value: val,
+              createdAt: val && val.createdAt ? val.createdAt : null,
+              at: Date.now(),
+            });
+            return val;
           } catch (err) {
             handleFirestoreError(err, OperationType.GET, path);
           }
@@ -4253,14 +4279,24 @@ Minimum version required to store current data is: `+i+`.
           try {
             const cleanSecret = String(secret || '').toUpperCase().replace(/[^A-Z2-7]/g, '');
             const ref = doc(database, 'two_factor', u);
-            const snap = await getDoc(ref);
-            const prevCreatedAt = snap.exists() ? snap.data().createdAt : null;
+            const cached = twoFactorCache.get(u);
+            let prevCreatedAt = cached ? cached.createdAt : null;
+            if (!prevCreatedAt && !cached) {
+              const snap = await getDoc(ref);
+              prevCreatedAt = snap.exists() ? snap.data().createdAt : null;
+            }
+            const nextCreatedAt = prevCreatedAt || serverTimestamp();
             await setDoc(ref, {
               username: u,
               enabled: Boolean(enabled),
               secret: cleanSecret,
-              createdAt: prevCreatedAt || serverTimestamp(),
+              createdAt: nextCreatedAt,
               updatedAt: serverTimestamp(),
+            });
+            twoFactorCache.set(u, {
+              value: { username: u, enabled: Boolean(enabled), secret: cleanSecret, createdAt: prevCreatedAt || null },
+              createdAt: prevCreatedAt || null,
+              at: Date.now(),
             });
           } catch (err) {
             handleFirestoreError(err, OperationType.UPDATE, path);
@@ -4273,6 +4309,7 @@ Minimum version required to store current data is: `+i+`.
           const path = `two_factor/${u}`;
           try {
             await deleteDoc(doc(database, 'two_factor', u));
+            twoFactorCache.set(u, { value: null, createdAt: null, at: Date.now() });
           } catch (err) {
             handleFirestoreError(err, OperationType.DELETE, path);
           }
@@ -4280,13 +4317,16 @@ Minimum version required to store current data is: `+i+`.
       };
 
       // ---------- Single-Client Lease & Local Encrypted Vault (IndexedDB) ----------
-      const SESSION_HEARTBEAT_MS = 5 * 60 * 1000;
-      const SESSION_LEASE_MS = 5 * 60 * 1000 + 30 * 1000;
+      const SESSION_HEARTBEAT_MS = 30 * 60 * 1000;
+      const SESSION_LEASE_MS = 30 * 60 * 1000 + 60 * 1000;
       const SESSION_PING_RETRY_LOCK_MS = 30 * 1000;
-      const SESSION_INACTIVE_MS = 10 * 60 * 1000;
-      const SESSION_CHECK_MS = 1000;
+      const SESSION_INACTIVE_MS = 35 * 60 * 1000;
+      const SESSION_CHECK_MS = 5 * 1000;
       const KEY_ROTATION_COOLDOWN_MS = 10 * 60 * 1000;
       const LOCK_MARKER_KEY = 'keylock-session-lock-v1';
+      const BROWSER_ACCOUNT_KEY = 'keylock-browser-account-v1';
+      const BROWSER_AUTH_CHANNEL = 'keylock-browser-auth-v1';
+      const TAB_INSTANCE_ID = createClientMsgId();
       const VAULT_DB_NAME = 'keylock-local-vault-v1';
       const VAULT_STORE = 'messages';
       const memoryVaultFallback = new Map();
@@ -4479,6 +4519,226 @@ Minimum version required to store current data is: `+i+`.
         );
       }
 
+      function saveBrowserAccountLock(userObj, clientId, status) {
+        if (!userObj || !userObj.username || typeof window === 'undefined' || !window.localStorage) return;
+        try {
+          window.localStorage.setItem(
+            BROWSER_ACCOUNT_KEY,
+            JSON.stringify({
+              username: normalizeUsername(userObj.username),
+              clientId: clientId || '',
+              tabId: TAB_INSTANCE_ID,
+              status: status === 'locked' ? 'locked' : 'active',
+              updatedAt: Date.now(),
+            }),
+          );
+        } catch {
+          // ignore storage quota / privacy mode errors
+        }
+      }
+
+      function readBrowserAccountLock() {
+        try {
+          if (typeof window === 'undefined' || !window.localStorage) return null;
+          const raw = window.localStorage.getItem(BROWSER_ACCOUNT_KEY);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          if (!parsed || !isValidActorUsername(parsed.username || '')) return null;
+          return {
+            username: normalizeUsername(parsed.username),
+            clientId: parsed.clientId || '',
+            tabId: parsed.tabId || '',
+            status: parsed.status === 'locked' ? 'locked' : 'active',
+            updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
+          };
+        } catch {
+          return null;
+        }
+      }
+
+      function clearBrowserAccountLock(expectedUsername) {
+        try {
+          if (typeof window === 'undefined' || !window.localStorage) return;
+          if (expectedUsername) {
+            const current = readBrowserAccountLock();
+            if (current && current.username !== normalizeUsername(expectedUsername)) return;
+          }
+          window.localStorage.removeItem(BROWSER_ACCOUNT_KEY);
+        } catch {
+          // ignore
+        }
+      }
+
+      function touchBrowserAccountLock() {
+        const currentUser = state.user || state.lockedUser || androidPinParkedUser;
+        if (!currentUser || !currentUser.username) return;
+        const status = state.user ? 'active' : 'locked';
+        saveBrowserAccountLock(currentUser, activeClientId || androidPinParkedClientId || '', status);
+      }
+
+      let browserAuthChannel = null;
+      const browserAuthPongWaiters = new Set();
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          browserAuthChannel = new BroadcastChannel(BROWSER_AUTH_CHANNEL);
+        }
+      } catch {
+        browserAuthChannel = null;
+      }
+
+      function broadcastBrowserAuth(payload) {
+        if (!browserAuthChannel) return;
+        try {
+          browserAuthChannel.postMessage({ ...payload, tabId: TAB_INSTANCE_ID, at: Date.now() });
+        } catch {
+          // ignore closed channel errors
+        }
+      }
+
+      function getLocalTabAccount() {
+        if (state.user && state.user.username) {
+          return { username: normalizeUsername(state.user.username), status: 'active' };
+        }
+        if (state.lockedUser && state.lockedUser.username) {
+          return { username: normalizeUsername(state.lockedUser.username), status: 'locked' };
+        }
+        if (androidPinParkedUser && androidPinParkedUser.username) {
+          return { username: normalizeUsername(androidPinParkedUser.username), status: 'locked' };
+        }
+        return null;
+      }
+
+      function handleRemoteBrowserAuthEvent(data) {
+        if (!data || data.tabId === TAB_INSTANCE_ID) return;
+        const mine = getLocalTabAccount();
+        if (data.type === 'auth_ping') {
+          if (mine) {
+            broadcastBrowserAuth({
+              type: 'auth_pong',
+              username: mine.username,
+              status: mine.status,
+              clientId: activeClientId || androidPinParkedClientId || '',
+            });
+          }
+          return;
+        }
+        if (data.type === 'auth_pong') {
+          for (const waiter of Array.from(browserAuthPongWaiters)) {
+            waiter(data);
+          }
+          return;
+        }
+        if (data.type === 'signed_out' && mine && normalizeUsername(data.username) === mine.username) {
+          signOut('Signed out from another tab in this browser.', {
+            skipReleaseLock: true,
+            skipBroadcast: true,
+            preserveBrowserAccount: true,
+          });
+          return;
+        }
+        if (data.type === 'signed_in' && mine && data.username && normalizeUsername(data.username) !== mine.username) {
+          signOut(`Another account (${formatHandle(data.username)}) was signed in on this browser.`, {
+            skipReleaseLock: false,
+            skipBroadcast: true,
+            preserveBrowserAccount: true,
+          });
+        }
+      }
+
+      if (browserAuthChannel) {
+        browserAuthChannel.addEventListener('message', (e) => {
+          handleRemoteBrowserAuthEvent(e && e.data);
+        });
+      }
+
+      if (typeof window !== 'undefined') {
+        window.addEventListener('storage', (e) => {
+          if (e.key !== BROWSER_ACCOUNT_KEY) return;
+          const mine = getLocalTabAccount();
+          if (!mine) return;
+          if (!e.newValue) {
+            signOut('Signed out from another tab in this browser.', {
+              skipReleaseLock: true,
+              skipBroadcast: true,
+              preserveBrowserAccount: true,
+            });
+            return;
+          }
+          try {
+            const parsed = JSON.parse(e.newValue);
+            const otherUser = parsed && parsed.username ? normalizeUsername(parsed.username) : '';
+            if (otherUser && otherUser !== mine.username && parsed.tabId && parsed.tabId !== TAB_INSTANCE_ID) {
+              signOut(`Another account (${formatHandle(otherUser)}) was signed in on this browser.`, {
+                skipReleaseLock: false,
+                skipBroadcast: true,
+                preserveBrowserAccount: true,
+              });
+            }
+          } catch {
+            // ignore malformed storage event
+          }
+        });
+      }
+
+      function pingOtherBrowserTabs(timeoutMs = 140) {
+        if (!browserAuthChannel) return Promise.resolve(null);
+        return new Promise((resolve) => {
+          let settled = false;
+          const finish = (info) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            browserAuthPongWaiters.delete(onPong);
+            resolve(info);
+          };
+          const onPong = (msg) => {
+            if (msg && msg.username && isValidActorUsername(msg.username)) {
+              finish({
+                username: normalizeUsername(msg.username),
+                status: msg.status === 'locked' ? 'locked' : 'active',
+                tabId: msg.tabId || '',
+              });
+            }
+          };
+          const timer = setTimeout(() => finish(null), timeoutMs);
+          browserAuthPongWaiters.add(onPong);
+          broadcastBrowserAuth({ type: 'auth_ping' });
+        });
+      }
+
+      async function checkSingleBrowserAccount(targetUsername) {
+        const target = targetUsername ? normalizeUsername(targetUsername) : '';
+        const mine = getLocalTabAccount();
+        if (mine && target && mine.username !== target) {
+          return {
+            ok: false,
+            username: mine.username,
+            message: `Account ${formatHandle(mine.username)} is already signed in on this browser. Sign out first to switch accounts.`,
+          };
+        }
+        const liveOther = await pingOtherBrowserTabs(140);
+        if (liveOther && (!target || liveOther.username !== target)) {
+          return {
+            ok: false,
+            username: liveOther.username,
+            message: `Account ${formatHandle(liveOther.username)} is already signed in on another tab in this browser. Sign out of that account first to switch accounts.`,
+          };
+        }
+        const stored = readBrowserAccountLock();
+        if (!stored) return { ok: true };
+        if (target && stored.username === target) return { ok: true };
+        const ageMs = stored.updatedAt > 0 ? Date.now() - stored.updatedAt : Infinity;
+        if (ageMs < SESSION_LEASE_MS) {
+          return {
+            ok: false,
+            username: stored.username,
+            message: `Account ${formatHandle(stored.username)} is already signed in on this browser. Open that session and sign out first to switch accounts.`,
+          };
+        }
+        clearBrowserAccountLock(stored.username);
+        return { ok: true };
+      }
+
       function saveLockMarker(userObj, clientId, reason) {
         if (!userObj || !userObj.username || typeof window === 'undefined' || !window.sessionStorage) return;
         try {
@@ -4499,6 +4759,7 @@ Minimum version required to store current data is: `+i+`.
               reason: reason || '',
             }),
           );
+          saveBrowserAccountLock(userObj, clientId, reason ? 'locked' : 'active');
         } catch {
           // ignore storage quota / privacy mode errors
         }
@@ -4825,14 +5086,26 @@ Minimum version required to store current data is: `+i+`.
         }
       }
 
-      async function wipeAllLocalData() {
+      async function wipeAllLocalData(options) {
+        const opts = options || {};
+        const preservedBrowserAccount =
+          opts.preserveBrowserAccount && typeof window !== 'undefined' && window.localStorage
+            ? window.localStorage.getItem(BROWSER_ACCOUNT_KEY)
+            : null;
         // Clear cookies, in-memory caches, web storage, Cache Storage, and the local encrypted message vault.
         clearAllCookies();
         clearPeerCacheStorage();
         clearPreviewStampsStorage();
         memoryVaultFallback.clear();
         try { window.sessionStorage && window.sessionStorage.clear(); } catch { /* ignore */ }
-        try { window.localStorage && window.localStorage.clear(); } catch { /* ignore */ }
+        try {
+          if (window.localStorage) {
+            window.localStorage.clear();
+            if (preservedBrowserAccount) {
+              window.localStorage.setItem(BROWSER_ACCOUNT_KEY, preservedBrowserAccount);
+            }
+          }
+        } catch { /* ignore */ }
         if (typeof caches !== 'undefined' && caches.keys) {
           try {
             const names = await caches.keys();
@@ -5084,7 +5357,7 @@ Minimum version required to store current data is: `+i+`.
             collection(db, 'conversations', convId, 'messages'),
             where('conversationId', '==', convId),
             orderBy('createdAt', 'desc'),
-            limit(100),
+            limit(50),
           );
           let snap;
           try {
@@ -5265,8 +5538,12 @@ Minimum version required to store current data is: `+i+`.
         render();
         syncSettingsTimer();
         try {
+          const cachedSelf = peerCache.get(normalizeUsername(state.user.username));
+          const shouldRefreshSelf = !cachedSelf || Date.now() - cachedSelf.fetchedAt > 60 * 1000;
           const [fresh, tfa] = await Promise.all([
-            getPeerPublicUser(state.user.username, true).catch(() => null),
+            shouldRefreshSelf
+              ? getPeerPublicUser(state.user.username, true).catch(() => null)
+              : Promise.resolve(null),
             fb.getTwoFactor(state.user.username).catch(() => null),
           ]);
           if (fresh && state.user && fresh.username === state.user.username) {
@@ -5488,7 +5765,9 @@ Minimum version required to store current data is: `+i+`.
         lastPingFailedAt = 0;
 
         heartbeatTimer = setInterval(() => {
-          // Pause periodic server writes while tab is hidden; visibilitychange sends an immediate ping on return.
+          // Keep the browser-wide lock fresh locally with zero Firestore writes.
+          touchBrowserAccountLock();
+          // Pause periodic server writes while tab is hidden; visibilitychange sends a ping only when due.
           if (document.visibilityState === 'hidden') return;
           if (myEpoch === sessionEpoch && state.user && !state.locked && state.user.username === u && activeClientId === clientId) {
             sendSessionPing(u, clientId, myEpoch);
@@ -5540,21 +5819,29 @@ Minimum version required to store current data is: `+i+`.
 
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible' && state.user && !state.locked && activeClientId) {
-          if (lastPingSuccessAt > 0 && Date.now() - lastPingSuccessAt >= SESSION_INACTIVE_MS) {
+          touchBrowserAccountLock();
+          const elapsed = lastPingSuccessAt > 0 ? Date.now() - lastPingSuccessAt : 0;
+          if (elapsed >= SESSION_INACTIVE_MS) {
             lockInactiveSession('Session inactive — no server ping received while away.');
             return;
           }
-          sendSessionPing(state.user.username, activeClientId);
+          if (elapsed >= SESSION_HEARTBEAT_MS) {
+            sendSessionPing(state.user.username, activeClientId);
+          }
         }
       });
 
       window.addEventListener('online', () => {
         if (state.user && !state.locked && activeClientId) {
-          if (lastPingSuccessAt > 0 && Date.now() - lastPingSuccessAt >= SESSION_INACTIVE_MS) {
+          touchBrowserAccountLock();
+          const elapsed = lastPingSuccessAt > 0 ? Date.now() - lastPingSuccessAt : 0;
+          if (elapsed >= SESSION_INACTIVE_MS) {
             lockInactiveSession('Session inactive — no server ping received while offline.');
             return;
           }
-          sendSessionPing(state.user.username, activeClientId);
+          if (elapsed >= SESSION_HEARTBEAT_MS) {
+            sendSessionPing(state.user.username, activeClientId);
+          }
         }
       });
 
@@ -6081,13 +6368,33 @@ Minimum version required to store current data is: `+i+`.
                 continue;
               }
               if (!hasStampChanged) continue;
+              if (
+                conv.stampKey === 'pending' &&
+                conv.createdLocallyAt &&
+                Date.now() - conv.createdLocallyAt < 8000
+              ) {
+                continue;
+              }
 
-              const mq = query(
+              const fetchLimit = 50;
+              const mqFiltered = query(
                 collection(db, 'conversations', conv.id, 'messages'),
                 where('conversationId', '==', conv.id),
-                limit(100),
+                where('recipientUsername', '==', me),
+                limit(fetchLimit),
               );
-              getDocs(mq)
+              const mqFallback = query(
+                collection(db, 'conversations', conv.id, 'messages'),
+                where('conversationId', '==', conv.id),
+                limit(fetchLimit),
+              );
+              getDocs(mqFiltered)
+                .catch((err) => {
+                  if (err && (err.code === 'failed-precondition' || String(err.message || '').toLowerCase().includes('index'))) {
+                    return getDocs(mqFallback);
+                  }
+                  throw err;
+                })
                 .then(async (ms) => {
                   if (!state.user || state.user.username !== me) return;
                   const batchItems = [];
@@ -6114,7 +6421,7 @@ Minimum version required to store current data is: `+i+`.
                       if (results[i].inserted) insertedRecords.push(results[i].record);
                     }
                   }
-                  if (conv.stampKey !== 'pending' && ms.size < 100) {
+                  if (conv.stampKey !== 'pending' && ms.size < fetchLimit) {
                     lastPreviewStamp.set(conv.id, conv.stampKey);
                     schedulePersistPreviewStamps();
                   }
@@ -6221,7 +6528,7 @@ Minimum version required to store current data is: `+i+`.
           collection(db, 'conversations', convId, 'messages'),
           where('conversationId', '==', convId),
           orderBy('createdAt', 'desc'),
-          limit(100),
+          limit(50),
         );
         unsubMessages = onSnapshot(
           qRef,
@@ -6423,6 +6730,12 @@ Minimum version required to store current data is: `+i+`.
         lastPingSuccessAt = 0;
         lastPingFailedAt = 0;
         clearLockMarker();
+        if (!opts.preserveBrowserAccount) {
+          clearBrowserAccountLock(prevUser);
+        }
+        if (!opts.skipBroadcast && prevUser) {
+          broadcastBrowserAuth({ type: 'signed_out', username: normalizeUsername(prevUser) });
+        }
         clearTimeout(toastTimer);
         state.user = null;
         state.keyBundle = null;
@@ -6543,7 +6856,7 @@ Minimum version required to store current data is: `+i+`.
 
         const cleanupTask = (async () => {
           const ops = [];
-          if (prevUser && prevClient) {
+          if (!opts.skipReleaseLock && prevUser && prevClient) {
             ops.push(
               Promise.race([
                 fb.releaseSessionLock(prevUser, prevClient),
@@ -6553,7 +6866,7 @@ Minimum version required to store current data is: `+i+`.
           }
           if (authSignOutOp) ops.push(authSignOutOp);
           if (mySignOutEpoch === sessionEpoch) {
-            ops.push(wipeAllLocalData());
+            ops.push(wipeAllLocalData({ preserveBrowserAccount: Boolean(opts.preserveBrowserAccount) }));
           }
           await Promise.allSettled(ops);
         })();
@@ -7717,7 +8030,21 @@ Minimum version required to store current data is: `+i+`.
           render();
           try {
             await awaitPendingSignOut();
+            const liveOtherTab = await pingOtherBrowserTabs(140);
+            if (liveOtherTab) {
+              const msg = `Account ${formatHandle(liveOtherTab.username)} is already signed in on another tab in this browser. Sign out of that account first to switch accounts.`;
+              if (modeType === 'register') state.regError = msg;
+              else state.signinError = msg;
+              return;
+            }
             const { user: gStored, bundle } = await fb.signInWithGoogle();
+            const browserCheck = await checkSingleBrowserAccount(gStored.username);
+            if (!browserCheck.ok) {
+              if (auth && auth.currentUser) await firebaseSignOut(auth).catch(() => {});
+              if (modeType === 'register') state.regError = browserCheck.message;
+              else state.signinError = browserCheck.message;
+              return;
+            }
             const tfaRecord = await fb.getTwoFactor(gStored.username);
             if (tfaRecord && tfaRecord.enabled) {
               state.twoFactorPrompt = true;
@@ -7737,6 +8064,7 @@ Minimum version required to store current data is: `+i+`.
             lastPingSuccessAt = Date.now();
             lastPingFailedAt = 0;
             saveLockMarker(gStored, myClientId, '');
+            broadcastBrowserAuth({ type: 'signed_in', username: gStored.username, clientId: myClientId });
             state.locked = false;
             state.lockedUser = null;
             state.lockReason = '';
@@ -7812,12 +8140,18 @@ Minimum version required to store current data is: `+i+`.
                       state.twoFactorError = 'Invalid 6-digit code. Check that your device clock is synced and try again.';
                       return;
                     }
+                    const browserCheck = await checkSingleBrowserAccount(targetUsername);
+                    if (!browserCheck.ok) {
+                      state.twoFactorError = browserCheck.message;
+                      return;
+                    }
                     const myClientId = createClientMsgId();
                     await fb.acquireSessionLock(targetUsername, myClientId);
                     activeClientId = myClientId;
                     lastPingSuccessAt = Date.now();
                     lastPingFailedAt = 0;
                     saveLockMarker(targetUser, myClientId, '');
+                    broadcastBrowserAuth({ type: 'signed_in', username: targetUsername, clientId: myClientId });
                     state.locked = false;
                     state.lockedUser = null;
                     state.lockReason = '';
@@ -8649,12 +8983,18 @@ Minimum version required to store current data is: `+i+`.
                         render();
                         return;
                       }
+                      const browserCheck = await checkSingleBrowserAccount(u);
+                      if (!browserCheck.ok) {
+                        state.signinError = browserCheck.message;
+                        return;
+                      }
                       const myClientId = createClientMsgId();
                       await fb.acquireSessionLock(u, myClientId);
                       activeClientId = myClientId;
                       lastPingSuccessAt = Date.now();
                       lastPingFailedAt = 0;
                       saveLockMarker(storedUser, myClientId, '');
+                      broadcastBrowserAuth({ type: 'signed_in', username: u, clientId: myClientId });
                       state.locked = false;
                       state.lockedUser = null;
                       state.lockReason = '';
@@ -13312,12 +13652,18 @@ Minimum version required to store current data is: `+i+`.
               state.unlockError = `Please select the locked Google account (${formatHandle(u)}).`;
               return;
             }
+            const browserCheck = await checkSingleBrowserAccount(u);
+            if (!browserCheck.ok) {
+              state.unlockError = browserCheck.message;
+              return;
+            }
             const unlockClientId = activeClientId || createClientMsgId();
             await fb.acquireSessionLock(u, unlockClientId);
             activeClientId = unlockClientId;
             lastPingSuccessAt = Date.now();
             lastPingFailedAt = 0;
             saveLockMarker(gStored, unlockClientId, '');
+            broadcastBrowserAuth({ type: 'signed_in', username: u, clientId: unlockClientId });
             state.locked = false;
             state.lockedUser = null;
             state.lockReason = '';
@@ -13383,12 +13729,18 @@ Minimum version required to store current data is: `+i+`.
               return;
             }
             await awaitPendingSignOut();
+            const browserCheck = await checkSingleBrowserAccount(u);
+            if (!browserCheck.ok) {
+              state.unlockError = browserCheck.message;
+              return;
+            }
             const unlockClientId = activeClientId || createClientMsgId();
             await fb.acquireSessionLock(u, unlockClientId);
             activeClientId = unlockClientId;
             lastPingSuccessAt = Date.now();
             lastPingFailedAt = 0;
             saveLockMarker(lu, unlockClientId, '');
+            broadcastBrowserAuth({ type: 'signed_in', username: u, clientId: unlockClientId });
             state.locked = false;
             state.lockedUser = null;
             state.lockReason = '';
@@ -13814,12 +14166,18 @@ Minimum version required to store current data is: `+i+`.
           render();
           try {
             await awaitPendingSignOut();
+            const browserCheck = await checkSingleBrowserAccount(u);
+            if (!browserCheck.ok) {
+              state.pinUnlockError = browserCheck.message;
+              return;
+            }
             const unlockClientId = androidPinParkedClientId || activeClientId || createClientMsgId();
             await fb.acquireSessionLock(u, unlockClientId);
             activeClientId = unlockClientId;
             lastPingSuccessAt = Date.now();
             lastPingFailedAt = 0;
             saveLockMarker(lu, unlockClientId, '');
+            broadcastBrowserAuth({ type: 'signed_in', username: u, clientId: unlockClientId });
             const resumeId = androidPinParkedActiveConvId;
             androidPinParkedUser = null;
             androidPinParkedBundle = null;
@@ -14109,6 +14467,13 @@ Minimum version required to store current data is: `+i+`.
         state.unlockFileName = '';
         state.unlockError = '';
         state.unlocking = false;
+      } else {
+        const browserAcct = readBrowserAccountLock();
+        if (browserAcct && browserAcct.updatedAt > 0 && Date.now() - browserAcct.updatedAt < SESSION_LEASE_MS) {
+          state.signinNotice = `Account ${formatHandle(browserAcct.username)} is already signed in on this browser. Only one account can be signed in per browser — sign out of ${formatHandle(browserAcct.username)} first to switch accounts.`;
+        } else if (browserAcct) {
+          clearBrowserAccountLock(browserAcct.username);
+        }
       }
 
       render();
